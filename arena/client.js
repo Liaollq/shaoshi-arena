@@ -13,7 +13,7 @@ const glyphs=[
  'M30 37C10 20 30 5 30 5s20 15 0 32C23 13 7 19 7 19s0 23 23 18C37 13 53 19 53 19s0 23-23 18M10 37q9 17 20 0 11 17 20 0M30 37v16'
 ]
 const fighters=roles.map((role,id)=>actor('hero',{id,robe:role.robe,trim:parseInt(role.color.slice(1),16)}))
-let ws,room=null,pick=0,phase='home',game=null,clock=0,last=0,timer,ready=false,muted=false,audio,toastTimer,ping=0,fps=60,frameCount=0,fpsAt=0,hitStop=0,shake=0,comboCount=0,comboTimer=0
+let ws,seats=Array(6).fill(''),active=false,me=-1,pick=0,phase='home',game=null,clock=0,last=0,timer,ready=false,muted=false,audio,toastTimer,ping=0,fps=60,frameCount=0,fpsAt=0,hitStop=0,shake=0,comboCount=0,comboTimer=0,snapNext=false
 const keys=new Set(),held=new Set(),touch={x:0,z:0},dialog=$('dialog'),pred={x:0,z:0,ready:false},floaters=[]
 const send=data=>{if(ws?.readyState===1)ws.send(JSON.stringify(data));else toast('正在连接服务器')}
 function toast(text){
@@ -90,43 +90,38 @@ const slots=roles.map((role,i)=>{
  const btn=document.createElement('button')
  btn.className='slot';btn.innerHTML=`<svg viewBox="0 0 60 60" style="color:${role.color}" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"><circle cx="30" cy="30" r="28" opacity=".33"/><path d="${glyphs[i]}"/></svg><strong>${role.name}<em>${role.job}</em></strong><label></label>`
  btn.onclick=()=>{
-  if(i===pick)return
-  note(320+i*49)
-  if(room)send({type:'pick',i})
-  else{pick=i;lobby()}
+  if(me>=0||i===pick)return
+  note(320+i*49);pick=i;lobby()
  }
  $(i<3?'#left':'#right').append(btn);return btn
 })
 function lobby(){
  $('main').hidden=false;$('#field').hidden=$('#result').hidden=true
- $('#home').hidden=!!room;$('#room').hidden=!room
- $('#status').textContent=!ready?'正在连接':room?`房间 ${room.code}　${room.seats.filter(Boolean).length}/6`:'联机大厅'
+ $('#leave').hidden=true
+ const count=seats.filter(Boolean).length,taken=!!seats[pick]
+ $('#status').textContent=!ready?'正在连接':`共享战场　${count}/6${active?'　·　对战中':''}`
  $('#status').style.setProperty('--online',ready?'#70ebbb':'#ee7559')
- $('#create').disabled=$('#join').disabled=!ready
- if(room){
-  pick=room.me
-  $('#start').disabled=room.host!==pick
-  $('#start').textContent=room.host===pick?'开始对战':'等待房主'
- }
+ $('#join').disabled=!ready||taken
+ $('#join').textContent=taken?'该侠客已被选择':'直接参战'
  slots.forEach((btn,i)=>{
   btn.classList.toggle('selected',i===pick)
   btn.setAttribute('aria-pressed',i===pick)
-  btn.querySelector('label').textContent=room?(i===pick?'我':room.seats[i]||'电脑')+(room.host===i?' · 房主':''):i===pick?'已选':''
-  btn.disabled=!!room?.seats[i]&&i!==pick
+  btn.querySelector('label').textContent=seats[i]?(i===pick?'该侠客已有玩家':'玩家：'+seats[i]):(i===pick?'已选 · 电脑':'电脑')
  })
  $('#arts').innerHTML=roles[pick].skills.map(([name,cd,,,,desc],i)=>`<div><b><kbd>${'JKL'[i]}</kbd>${name}</b>　<small style="letter-spacing:0">${cd}s</small><p>${desc}</p></div>`).join('')
- $('#tip').textContent=room?'点击空位可以更换阵营或侠客　·　开战后空位由电脑补齐':'选择侠客后创建或加入房间　·　空位由电脑补齐'
+ $('#tip').textContent=taken?`${roles[pick].name} 已有玩家，请选择其他侠客`:`当前 ${count} 位玩家参战　·　点选侠客后直接进入共享战场，空位由电脑补齐`
  fighters.forEach((a,i)=>{
   a.root.visible=a.shadow.visible=i===pick
   a.root.rotation.x=0;a.action='';a.run=a.hit=0;a.ring.visible=false
   a.p.set(0,0,4);a.yaw=pi-.32
  })
  preview.visible=maples.visible=true
+ previewLight.visible=true
  previewLight.color.set(roles[pick].color)
  for(const o of preview.children)o.material.color.set(roles[pick].color)
 }
 function setHome(){
- phase='home';room=null;game=null;clearEffects();clearCombatUI();resetKeys();lobby()
+ phase='home';me=-1;game=null;pred.ready=false;clearEffects();clearCombatUI();resetKeys();lobby()
 }
 const preview=group(scene,0,.025,4)
 const previewLight=new T.PointLight(0xffddaa,5,4)
@@ -191,31 +186,36 @@ function visual(e){
  }
  effects.push({o,beam,cloud,r:e.r||2,t:0,d:cloud?5:beam?.29:.58})
 }
-function start(){
- phase='battle';game=null;pred.ready=false;resetKeys();clearEffects();clearCombatUI()
+function enterBattle(){
+ phase='battle';pred.ready=false;resetKeys();clearEffects();clearCombatUI()
  preview.visible=previewLight.visible=maples.visible=false
  $('main').hidden=$('#result').hidden=true;$('#field').hidden=false;$('#banner').textContent=''
- $('#toast').hidden=true
+ $('#toast').hidden=true;$('#leave').hidden=false
+ buttons.forEach((b,s)=>b.querySelector('span').textContent=skill(pick,s)[0])
+}
+function start(){
+ game=null;snapNext=false
+ if(me>=0)pick=me
+ enterBattle()
  fighters.forEach((a,i)=>{
   a.p.set((i%3-1)*4,0,i<3?6:-6);a.root.visible=a.shadow.visible=true
   a.root.rotation.x=0;a.ring.visible=true;a.ring.scale.setScalar(i===pick?.99:.68)
   a.action='';a.time=a.dur=0
  })
- buttons.forEach((b,s)=>b.querySelector('span').textContent=skill(pick,s)[0])
 }
 function result(){
  phase='end';resetKeys()
- $('#field').hidden=true;$('#result').hidden=false
+ $('#field').hidden=true;$('#result').hidden=false;$('#leave').hidden=true
  $('#result h1').textContent=game.winner===2?'平局':game.winner===game.actors[pick].side?'大胜':'惜败'
  $('#result p').textContent=game.winner===2?'双方气血相同':teams[game.winner]+'阵营获胜'
  const table=$('table')
  table.innerHTML='<tr><th>侠客</th><th>玩家</th><th>伤害</th><th>治疗</th><th>剩余气血</th></tr>'
  for(const a of game.actors){
   let row=table.insertRow();row.style.color=colors[a.side]
-  for(const val of [roles[a.i].name,room.seats[a.i]||'电脑',a.damage,a.heal,a.hp])row.insertCell().textContent=val
+  for(const val of [roles[a.i].name,seats[a.i]||'电脑',a.damage,a.heal,a.hp])row.insertCell().textContent=val
  }
- $('#again').disabled=room.host!==pick
- $('#again').textContent=room.host===pick?'重新选角':'等待房主'
+ $('#again').disabled=false
+ $('#again').textContent='再来一局'
 }
 function connect(){
  const endpoint=new URL('play',location.href)
@@ -223,24 +223,37 @@ function connect(){
  ws=new WebSocket(endpoint)
  ws.onopen=()=>{ready=true;lobby()}
  ws.onclose=()=>{
-  ready=false;setHome();toast('连接中断，正在重连')
+  ready=false;seats=Array(6).fill('');active=false;setHome();toast('连接中断，正在重连')
   clearTimeout(timer);timer=setTimeout(connect,1800)
  }
  ws.onmessage=({data})=>{
   const msg=JSON.parse(data)
   switch(msg.type){
    case 'error':toast(msg.text);break
-   case 'room':
-    room=msg;pick=msg.me
-    if(phase==='home'||phase==='room'){phase='room';lobby()}
-    else if(phase==='end')result()
+   case 'roster':
+    seats=msg.seats||seats;active=!!msg.active
+    if(phase==='home'&&!$('main').hidden)lobby()
+    break
+   case 'joined':
+    seats=msg.seats||seats;me=msg.i;pick=me
+    if(msg.mid){enterBattle();snapNext=true}
     break
    case 'left':setHome();break
    case 'pong':ping=Math.max(0,Math.round(performance.now()-msg.t));break
-   case 'start':start();break
-   case 'lobby':phase='room';game=null;clearEffects();lobby();break
+   case 'start':
+    if(msg.seats)seats=msg.seats
+    start();break
    case 'tick':
     game=msg.g
+    if(snapNext){
+     snapNext=false
+     fighters.forEach((a,i)=>{
+      const s=game.actors[i]
+      a.p.set(s.x,0,s.z);a.root.visible=a.shadow.visible=!!s.hp
+      a.root.rotation.x=0;a.ring.visible=true;a.ring.scale.setScalar(i===pick?.99:.68)
+      a.action='';a.time=a.dur=0
+     })
+    }
     handleFx(game.fx)
     for(const e of game.events)visual(e)
     if(game.winner!==null)result()
@@ -248,34 +261,32 @@ function connect(){
   }
  }
 }
-function enter(type){
+function joinGame(){
  note()
- if(type==='join'&&!/^\d{6}$/.test($('#code').value.trim()))return toast('请输入六位房间号')
- send({type,i:pick,nick:$('#nick').value,code:$('#code').value.trim()})
+ if(!ready)return toast('正在连接服务器')
+ if(seats[pick])return toast('该侠客已有玩家，请选择其他侠客')
+ send({type:'join',i:pick,nick:$('#nick').value})
 }
-$('#create').onclick=()=>enter('create')
-$('#join').onclick=()=>enter('join')
-$('#code').value=new URLSearchParams(location.search).get('room')?.slice(0,6)||''
-$('#code').onkeydown=e=>{if(e.key==='Enter')enter('join')}
-$('#start').onclick=()=>{note();send({type:'start'})}
-$('#again').onclick=()=>send({type:'lobby'})
-$('#quit').onclick=$('#leave').onclick=()=>send({type:'leave'})
+$('#join').onclick=joinGame
+$('#nick').onkeydown=e=>{if(e.key==='Enter')joinGame()}
+$('#again').onclick=()=>{note();send({type:'restart'})}
+$('#quit').onclick=$('#leave').onclick=()=>{note();send({type:'leave'})}
 function info(title,text){
  $('dialog h3').textContent=title;$('dialog p').textContent=text;dialog.showModal()
 }
-$('#help').onclick=()=>info('少室山 · 团战规则','双方各三名侠客，击败对方全队获胜。120 秒后按全队剩余气血判定胜负。\n\nW A S D 移动，J 普攻，K 绝技，L 大招，空格闪避，F 格挡。按住可连续施放。自动瞄准范围内最近的敌人。\n\n闪避和格挡冷却均为 1 秒：闪避短暂无敌；格挡招架 0.6 秒，减免七成伤害并免疫控制。\n\n脚下金圈是你，蓝色为青岚，红色为赤霄。手机用左侧摇杆和右侧招式按钮。对局中打开说明不会暂停。')
+$('#help').onclick=()=>info('少室山 · 团战规则','所有玩家共用一个战场：选择侠客后点击「直接参战」，即可加入当前对局或开始新对局。其他位置由电脑补齐，对局中也可以接管尚未倒下的电脑侠客。\n\n双方各三名侠客，击败对方全队获胜。120 秒后按全队剩余气血判定胜负。\n\nW A S D 移动，J 普攻，K 绝技，L 大招，空格闪避，F 格挡。按住可连续施放。自动瞄准范围内最近的敌人。\n\n闪避和格挡冷却均为 1 秒：闪避短暂无敌；格挡招架 0.6 秒，减免七成伤害并免疫控制。\n\n脚下金圈是你，蓝色为青岚，红色为赤霄。手机用左侧摇杆和右侧招式按钮。对局中打开说明不会暂停。')
 $('#share').onclick=async()=>{
- const code=room.code,ips=await fetch(new URL('lan',location.href)).then(r=>r.json()).catch(()=>[])
+ const ips=await fetch(new URL('lan',location.href)).then(r=>r.json()).catch(()=>[])
  const urls=(ips.length?ips:[location.hostname]).map(host=>{
   const link=new URL('./',location.href)
   link.hostname=host
   if(location.port)link.port=location.port
-  link.searchParams.set('room',code)
+  link.search='';link.hash=''
   return link.href
  })
  let copied=false
  try{await navigator.clipboard.writeText(urls[0]);copied=true}catch{}
- info('房间号 '+code,`${copied?'已复制邀请链接。':''}朋友打开链接，选择侠客后点击「加入房间」。\n\n${urls.join('\n')}`)
+ info('邀请好友',`${copied?'已复制游戏链接。':''}朋友打开链接，选择侠客后点击「直接参战」。\n\n${urls.join('\n')}`)
 }
 $('#confirm').onclick=()=>dialog.close()
 $('#mute').onclick=()=>{muted=!muted;$('#mute').textContent='音效 '+(muted?'关':'开');note()}
@@ -359,7 +370,7 @@ function battle(dt){
   tag.hidden=!a.hp
   tag.style.left=`${Math.min(94,Math.max(6,50+v.x*50))}%`;tag.style.top=`${Math.min(96,Math.max(16,50-v.y*50))}%`
   tag.style.color=mine?'#ffe2a0':colors[a.side]
-  tag.firstChild.textContent=`${mine?'◆ ':''}${roles[a.i].name} · ${room.seats[a.i]||'电脑'}`
+  tag.firstChild.textContent=`${mine?'◆ ':''}${roles[a.i].name} · ${seats[a.i]||'电脑'}`
   const hp=tag.querySelector('i')
   hp.style.width=`${100*a.hp/roles[a.i].hp}%`;hp.style.background=colors[a.side]
   tag.lastChild.textContent=a.stun?'定身':a.block?'格挡':a.mirror?'反弹':a.shield?'护甲':a.inv?'闪避':a.slow?'减速':a.toxin?'中毒':''
@@ -386,7 +397,7 @@ function frame(ms){
   if(frozen)hitStop=Math.max(0,hitStop-dt)
   battle(frozen?dt*.06:dt)
   updateFloaters(dt)
- }else if(phase==='home'||phase==='room'){
+ }else if(phase==='home'){
   previewLight.visible=true
   cam.position.set(0,1.42,4+Math.max(5.28,3.56/cam.aspect))
   cam.lookAt(0,.94,4)

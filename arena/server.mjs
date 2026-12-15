@@ -31,61 +31,60 @@ const server=http.createServer((req,res)=>{
  res.end(asset[1])
 })
 const wss=new WebSocketServer({server,maxPayload:1024,path:'/play'})
-const rooms=new Map()
+// 统一大厅：只有一个共享战场，空位由电脑补齐，玩家可随时接管在世的电脑侠客。
+const arena={slots:Array(6).fill(null),game:null}
 function send(ws,data){
  if(ws.readyState===1&&ws.bufferedAmount<150000)ws.send(JSON.stringify(data))
 }
-function roster(room){
- const seats=room.slots.map(ws=>ws?.nick||'')
- for(const ws of room.slots)if(ws)send(ws,{type:'room',seats,code:room.code,me:ws.i,host:room.host.i})
-}
-function leave(ws){
- const room=ws.room
- if(!room)return
- room.slots[ws.i]=null;ws.room=null
- if(room.host===ws)room.host=room.slots.find(Boolean)
- if(!room.host)rooms.delete(room.code)
- else roster(room)
+function seatNames(){return arena.slots.map(p=>p?.nick||'')}
+function roster(){
+ const seats=seatNames(),active=!!(arena.game&&arena.game.winner===null)
+ for(const ws of wss.clients)send(ws,{type:'roster',seats,active})
 }
 function clear(ws){ws.cmd={x:0,z:0,use:[]};ws.last=Date.now();ws.buffer=[]}
+function startGame(){
+ arena.game=newMatch()
+ for(const p of arena.slots)if(p)clear(p)
+ const seats=seatNames()
+ for(const p of arena.slots)if(p)send(p,{type:'start',seats})
+ roster()
+}
+function leave(ws){
+ if(ws.i===undefined)return
+ if(arena.slots[ws.i]===ws)arena.slots[ws.i]=null
+ ws.i=undefined
+ if(arena.slots.every(p=>!p))arena.game=null
+ roster()
+}
 function handle(ws,m){
  if(m.type==='ping')return send(ws,{type:'pong',t:m.t})
  const error=text=>send(ws,{type:'error',text})
- let room=ws.room
- const slot=Number.isInteger(m.i)&&m.i>=0&&m.i<6?m.i:0
- if(!room){
-  if(m.type==='create'){
-   if(rooms.size>=150)return error('房间已满')
-   let code
-   do{code=String(randomInt(100000,1000000))}while(rooms.has(code))
-   room={code,slots:Array(6).fill(null),host:ws,game:null}
-   rooms.set(code,room)
-  }else if(m.type==='join'){
-   room=rooms.get(m.code)
-   if(!room)return error('未找到房间，请检查房间号')
-   if(room.game)return error('本局已开始，请等候下一局')
-   if(room.slots.every(Boolean))return error('六位侠客均已入席')
-  }else return
+ if(m.type==='join'){
+  if(ws.i!==undefined)return error('你已经在战场中')
+  const slot=Number.isInteger(m.i)&&m.i>=0&&m.i<6?m.i:-1
+  if(slot<0)return error('请选择侠客')
+  if(arena.slots[slot])return error('该侠客已有玩家，请选择其他侠客')
+  const g=arena.game,live=!!(g&&g.winner===null)
+  if(live&&g.actors[slot].hp<=0)return error('该侠客本局已倒下，请选择其他侠客或等待下一局')
   ws.nick=(typeof m.nick==='string'?m.nick.trim():'').replace(/[^\p{L}\p{N}_-]/gu,'').slice(0,8)||'侠客'+randomInt(100,999)
-  ws.i=room.slots[slot]?room.slots.indexOf(null):slot
-  ws.room=room;room.slots[ws.i]=ws;roster(room)
+  ws.i=slot;arena.slots[slot]=ws;clear(ws)
+  if(!live){
+   send(ws,{type:'joined',i:slot,seats:seatNames(),mid:false})
+   startGame()
+  }else{
+   send(ws,{type:'joined',i:slot,seats:seatNames(),mid:true})
+   roster()
+  }
   return
  }
  if(m.type==='leave'){leave(ws);send(ws,{type:'left'});return}
- if(m.type==='pick'&&!room.game){
-  if(room.slots[slot])return error('该侠客已被选择')
-  room.slots[ws.i]=null;ws.i=slot;room.slots[slot]=ws;roster(room)
+ if(m.type==='restart'){
+  if(ws.i===undefined)return error('请先参战')
+  if(arena.game&&arena.game.winner===null)return
+  startGame();return
  }
- if(m.type==='start'&&ws===room.host&&!room.game){
-  room.game=newMatch()
-  for(const p of room.slots)if(p){clear(p);send(p,{type:'start'})}
- }
- if(m.type==='lobby'&&room.game?.winner!=null&&ws===room.host){
-  room.game=null
-  for(const p of room.slots)if(p)send(p,{type:'lobby'})
-  roster(room)
- }
- if(m.type==='input'&&room.game&&Number.isFinite(m.x)&&Number.isFinite(m.z)&&Array.isArray(m.use)){
+ if(ws.i===undefined)return
+ if(m.type==='input'&&arena.game&&arena.game.winner===null&&Number.isFinite(m.x)&&Number.isFinite(m.z)&&Array.isArray(m.use)){
   const d=Math.max(1,Math.hypot(m.x,m.z))
   const use=m.use.filter(v=>Number.isInteger(v)&&v>=0&&v<=4).slice(0,5)
   // Keep short taps through the next simulation step.
@@ -104,6 +103,7 @@ wss.on('connection',ws=>{
   try{m=JSON.parse(raw)}catch{return}
   if(m&&typeof m.type==='string')handle(ws,m)
  })
+ send(ws,{type:'roster',seats:seatNames(),active:!!(arena.game&&arena.game.winner===null)})
 })
 setInterval(()=>{
  for(const ws of wss.clients){
@@ -112,19 +112,17 @@ setInterval(()=>{
  }
 },15000)
 setInterval(()=>{
- for(const room of rooms.values()){
-  const g=room.game
-  if(!g||g.winner!==null)continue
-  advance(g,room.slots.map(p=>{
-   if(!p)return null
-   if(Date.now()-p.last>600)clear(p)
-   const input={...p.cmd,use:p.buffer.length?p.buffer:p.cmd.use}
-   p.buffer=[]
-   return input
-  }),1/30)
-  for(const p of room.slots)if(p)send(p,{type:'tick',g})
-  g.events=[];g.fx=[]
- }
+ const g=arena.game
+ if(!g||g.winner!==null)return
+ advance(g,arena.slots.map(p=>{
+  if(!p)return null
+  if(Date.now()-p.last>600)clear(p)
+  const input={...p.cmd,use:p.buffer.length?p.buffer:p.cmd.use}
+  p.buffer=[]
+  return input
+ }),1/30)
+ for(const p of arena.slots)if(p)send(p,{type:'tick',g})
+ g.events=[];g.fx=[]
 },1000/30)
 const host=process.env.HOST||'0.0.0.0'
 server.listen(port,host,()=>{

@@ -69,7 +69,7 @@ function cast(g,a,s,targets,dx,dz){
  }else if(k==='north'){
   let absorbed=0
   for(const b of targets)if(distance(a,b)<=r)absorbed+=deal(g,a,b,n)
-  for(const ally of g.actors)if(ally.side===a.side&&ally.hp&&distance(a,ally)<=r+1)restore(g,a,ally,28+Math.round(absorbed*.28))
+  for(const ally of g.actors)if(ally.side===a.side&&ally.hp&&distance(a,ally)<=r+1)restore(g,a,ally,32+Math.round(absorbed*.34))
  }else if(k==='burst'){
   for(const b of targets){
    if(distance(a,b)>r)continue
@@ -81,7 +81,7 @@ function cast(g,a,s,targets,dx,dz){
     b.toxin=3;b.source=a.i
    }
   }
- }else if(k==='reflect')a.mirror=2
+ }else if(k==='reflect')a.mirror=1.8
  else{
   if(k==='armor')a.shield=5
   if(k==='line'){event.X=a.x+ux*r;event.Z=a.z+uz*r}
@@ -102,7 +102,7 @@ function cast(g,a,s,targets,dx,dz){
     if(k==='ice'||k==='armor')b.stun=k==='ice'?1.5:1
     if(k==='pull'){move(b,x,z,Math.min(0,1.4-d));b.stun=.75}
    }
-   if(k==='drain')restore(g,a,a,Math.round(loss*.62))
+   if(k==='drain')restore(g,a,a,Math.round(loss*.55))
   }
  }
  g.events.push(event)
