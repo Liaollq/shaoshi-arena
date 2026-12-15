@@ -62,11 +62,11 @@ function roster(){
  const payload={type:'roster',seats,active:arena.phase==='playing',phase:arena.phase,countdown:Math.max(0,Math.ceil(arena.countdown))}
  for(const ws of wss.clients)send(ws,payload)
 }
-function clear(ws){ws.cmd={x:0,z:0,use:[]};ws.last=Date.now();ws.buffer=[]}
+function clear(ws){ws.cmd={x:0,z:0,use:[],target:ws.target??-1};ws.last=Date.now();ws.buffer=[]}
 function beginCountdown(){
  arena.game=newMatch()
  arena.phase='countdown';arena.countdown=COUNTDOWN;arena.lastCount=COUNTDOWN
- for(const p of arena.slots)if(p)clear(p)
+ for(const p of arena.slots)if(p){clear(p);p.target=-1}
  const seats=seatNames()
  for(const p of arena.slots)if(p)send(p,{type:'start',seats,countdown:COUNTDOWN})
  roster()
@@ -117,12 +117,14 @@ function handle(ws,m){
   const use=m.use.filter(v=>Number.isInteger(v)&&v>=0&&v<=4).slice(0,5)
   // Keep short taps through the next simulation step.
   ws.buffer=[...new Set([...use,...ws.buffer])]
-  ws.cmd={x:m.x/d,z:m.z/d,use}
+  ws.target=Number.isInteger(m.target)&&m.target>=0&&m.target<6?m.target:-1
+  ws.cmd={x:m.x/d,z:m.z/d,use,target:ws.target}
   ws.last=Date.now()
  }
 }
 wss.on('connection',ws=>{
  ws.on('error',()=>ws.terminate())
+ ws.target=-1
  ws.live=true
  ws.on('pong',()=>ws.live=true)
  ws.on('close',()=>leave(ws))

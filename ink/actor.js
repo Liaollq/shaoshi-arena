@@ -61,8 +61,33 @@ export function actor(type,style=null){
   }
   box(torso,0,.022,-.21,.102,.102,.031,trim).rotation.z=.785
   cyl(torso,0,-.066,0,.26,.25,.043,trim).scale.z=.84
-  if(id!==0&&id!==5){
-   let hair=id===3?0x8c96a4:0x171522
+  // 原著特征配件：虚竹佛珠袈裟、段誉折扇玉佩、慕容复佩剑、游坦之铁面具、丁春秋白发长须、乔峰短须
+  if(id===1){
+   for(let k=-3;k<=3;k++)ball(torso,k*.052,.49-Math.abs(k)*.058,-.235+Math.abs(k)*.014,.034,.034,.034,k===0?0xb77a32:0x8a5526)
+   beam(torso,[-.22,.55,-.185],[.2,.1,-.205],.064,0xc27a2b,.014)
+  }else if(id===2){
+   for(let k=-2;k<=2;k++)beam(torso,[.16,-.08,-.24],[.16+k*.072,.075+Math.abs(k)*.006,-.24],.03,0xf1e4c6,.008)
+   cyl(torso,.16,-.085,-.244,.036,.036,.028,trim)
+   ball(torso,.115,-.105,-.255,.026,.042,.02,0x75e3bd)
+   beam(torso,[.115,-.145,-.255],[.115,-.3,-.25],.009,0x9d2f33)
+  }else if(id===4){
+   beam(torso,[-.33,.19,.105],[.29,-.07,.165],.035,0x2a1c1d,.02)
+   beam(torso,[.29,-.07,.165],[.43,-.13,.18],.027,trim,.014)
+   beam(torso,[.27,-.035,.155],[.35,-.07,.17],.07,trim,.022)
+   box(torso,.115,.53,-.212,.115,.085,.035,gilt).rotation.z=.785
+  }else if(id===0){
+   ball(hat,0,-.128,-.12,.082,.058,.052,0x171522)
+  }else if(id===5){
+   ball(hat,0,-.112,-.13,.088,.07,.075,0xe9e5d9)
+   beam(hat,[0,-.13,-.155],[.012,-.46,-.075],.05,0xe9e5d9,.022)
+   cyl(hat,0,.1,0,.082,.082,.034,trim)
+  }else if(id===3){
+   ball(hat,0,-.032,-.125,.137,.16,.072,0xaeb8c5)
+   for(const k of [-1,1])box(hat,k*.047,-.014,-.198,.06,.018,.016,0x090c13)
+   for(let k=-1;k<=1;k++)box(hat,k*.03,-.087,-.194,.011,.048,.014,0x232b38)
+  }
+  if(id!==0){
+   let hair=id===3?0x8c96a4:id===5?0xe9e5d9:0x171522
    if(id!==1){
     ball(hat,0,-.024,0,.162,.134,.159,hair)
     for(let j of [-1,1]){
@@ -73,12 +98,11 @@ export function actor(type,style=null){
    }
    cyl(hat,0,.1,0,.067,.087,.091,trim)
    ball(hat,0,.162,0,.097,.09,.084,id===4?0x2c2633:hair)
-   for(let k=-1;k<=1;k++)ball(hat,k*.034,.142,-.035,.012,.011,.012,0x9e7253)
    if(id===4)for(const k of [-1,1])beam(hat,[k*.065,.17,0],[k*.12,.245,.01],.023,trim,.006)
    beam(hat,[-.16,.14,0],[.16,.14,0],.012,trim)
   }
  }
- if(!boss&&(!style||[0,5].includes(style.id))){
+ if(!boss&&(!style||style.id===0)){
   const rad=hero?.57:.43
   cyl(hat,0,.102,0,.061,rad,.281,new T.MeshStandardMaterial({map:pattern,roughness:.97}),56)
   cyl(hat,0,-.041,0,rad,rad-.018,.022,0x372216,56)

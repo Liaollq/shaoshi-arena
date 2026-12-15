@@ -42,8 +42,11 @@ const targeted=['wave','ray','frost','venom','line','rush','cloud']
 function cast(g,a,s,targets,dx,dz){
  const [,cd,r,n,k]=skill(a.i,s)
  if(a.cd[s]>0||a.busy>0||a.stun>0||!a.hp)return false
- const t=targets[0]
- if(targeted.includes(k)&&(!t||distance(a,t)>r))return false
+ let t=targets[0]
+ if(targeted.includes(k)){
+  t=targets.find(b=>distance(a,b)<=r)
+  if(!t)return false
+ }
  const [ux,uz]=t?aim(a,t):[0,-1]
  if(t)a.yaw=Math.atan2(-ux,-uz)
  a.cd[s]=cd
@@ -146,15 +149,21 @@ export function advance(g,inputs,dt){
   if(a.stun||!a.hp)continue
   const targets=g.actors.filter(b=>b.hp&&a.side!==b.side).sort((b,c)=>distance(a,b)-distance(a,c))
   if(!targets.length)break
-  const cmd=inputs[i]||bot(g,a,targets[0])
+  const player=inputs[i]||null
+  const cmd=player||bot(g,a,targets[0])
   const {x,z,use}=cmd
   if(x||z){
    a.run=true
    if(!a.busy)a.yaw=Math.atan2(-x,-z)
-   move(a,x,z,dt*(inputs[i]?5.75:3.55)*(a.slow?.5:1))
+   move(a,x,z,dt*(player?5.75:3.55)*(a.slow?.5:1))
   }
   if(!a.busy){
-   for(const s of use)if(cast(g,a,s,targets,x,z))break
+   let ordered=targets
+   if(player&&Number.isInteger(player.target)&&player.target>=0){
+    const preferred=g.actors[player.target]
+    if(preferred&&targets.includes(preferred))ordered=[preferred,...targets.filter(b=>b!==preferred)]
+   }
+   for(const s of use)if(cast(g,a,s,ordered,x,z))break
   }
   for(const b of g.actors)if(a!==b&&b.hp){
    const d=distance(a,b)

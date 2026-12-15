@@ -29,6 +29,6 @@ export const roles=[
 export const dash=['闪避',1,3.4,0,'dash','向移动方向闪避，短暂免伤']
 export const block=['格挡',1,0,0,'block','招架 0.6 秒，减免七成伤害并免疫控制']
 export const MATCH_TIME=240
-export const COUNTDOWN=10
+export const COUNTDOWN=3
 export const teams=['青岚','赤霄']
 export const skill=(i,s)=>s===3?dash:s===4?block:roles[i].skills[s]

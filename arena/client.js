@@ -13,7 +13,7 @@ const glyphs=[
  'M30 37C10 20 30 5 30 5s20 15 0 32C23 13 7 19 7 19s0 23 23 18C37 13 53 19 53 19s0 23-23 18M10 37q9 17 20 0 11 17 20 0M30 37v16'
 ]
 const fighters=roles.map((role,id)=>actor('hero',{id,robe:role.robe,trim:parseInt(role.color.slice(1),16)}))
-let ws,seats=Array(6).fill(''),active=false,arenaPhase='idle',countdown=0,me=-1,pick=0,phase='home',game=null,clock=0,last=0,timer,ready=false,muted=false,audio,toastTimer,ping=0,fps=60,frameCount=0,fpsAt=0,hitStop=0,shake=0,comboCount=0,comboTimer=0,snapNext=false
+let ws,seats=Array(6).fill(''),active=false,arenaPhase='idle',countdown=0,me=-1,pick=0,locked=-1,phase='home',game=null,clock=0,last=0,timer,ready=false,muted=false,audio,toastTimer,ping=0,fps=60,frameCount=0,fpsAt=0,hitStop=0,shake=0,comboCount=0,comboTimer=0,snapNext=false
 const keys=new Set(),held=new Set(),touch={x:0,z:0},dialog=$('dialog'),pred={x:0,z:0,ready:false},floaters=[],clickTarget={x:0,z:0,active:false}
 const send=data=>{if(ws?.readyState===1)ws.send(JSON.stringify(data));else toast('正在连接服务器')}
 function toast(text){
@@ -122,12 +122,13 @@ function lobby(){
  for(const o of preview.children)o.material.color.set(roles[pick].color)
 }
 function cancelClick(){clickTarget.active=false;if(moveRing)moveRing.visible=false}
+function clearLock(){locked=-1;if(lockRing)lockRing.visible=false}
 function setCountdown(n){
  countdown=n
  if(phase==='battle')$('#banner').textContent=n>0?`群雄集结 · ${n} 秒后开战`:''
 }
 function setHome(){
- phase='home';me=-1;game=null;arenaPhase='idle';countdown=0;pred.ready=false;cancelClick();clearEffects();clearCombatUI();resetKeys();lobby()
+ phase='home';me=-1;game=null;arenaPhase='idle';countdown=0;pred.ready=false;cancelClick();clearLock();clearEffects();clearCombatUI();resetKeys();lobby()
 }
 const preview=group(scene,0,.025,4)
 const previewLight=new T.PointLight(0xffddaa,5,4)
@@ -142,6 +143,8 @@ for(let j=0;j<65;j++){
 }
 const moveRing=mesh(scene,new T.RingGeometry(.24,.32,36),new T.MeshBasicMaterial({color:0xffdf9a,transparent:true,opacity:.88,side:T.DoubleSide,depthWrite:false}))
 moveRing.rotation.x=-pi/2;moveRing.position.y=.04;moveRing.visible=false
+const lockRing=mesh(scene,new T.RingGeometry(.82,.94,4),new T.MeshBasicMaterial({color:0xffd36c,transparent:true,opacity:.9,side:T.DoubleSide,depthWrite:false,blending:T.AdditiveBlending}))
+lockRing.rotation.x=-pi/2;lockRing.position.y=.07;lockRing.visible=false
 const tags=roles.map(()=>{
  const el=document.createElement('div');el.className='tag'
  el.innerHTML='<span></span><div><i></i></div><b></b>';$('#field').append(el);return el
@@ -195,7 +198,7 @@ function visual(e){
  effects.push({o,beam,cloud,r:e.r||2,t:0,d:cloud?5:beam?.29:.58})
 }
 function enterBattle(){
- phase='battle';pred.ready=false;cancelClick();resetKeys();clearEffects();clearCombatUI()
+ phase='battle';pred.ready=false;cancelClick();clearLock();resetKeys();clearEffects();clearCombatUI()
  preview.visible=previewLight.visible=maples.visible=false
  $('main').hidden=$('#result').hidden=true;$('#field').hidden=false;$('#banner').textContent=''
  $('#toast').hidden=true;$('#leave').hidden=false
@@ -215,7 +218,7 @@ function start(msg){
  })
 }
 function result(){
- phase='end';setCountdown(0);cancelClick();resetKeys()
+ phase='end';setCountdown(0);cancelClick();clearLock();resetKeys()
  $('#field').hidden=true;$('#result').hidden=false;$('#leave').hidden=true
  $('#result h1').textContent=game.winner===2?'平局':game.winner===game.actors[pick].side?'大胜':'惜败'
  $('#result p').textContent=game.winner===2?'双方气血相同':teams[game.winner]+'阵营获胜'
@@ -291,7 +294,7 @@ $('#quit').onclick=$('#leave').onclick=()=>{note();send({type:'leave'})}
 function info(title,text){
  $('dialog h3').textContent=title;$('dialog p').textContent=text;dialog.showModal()
 }
-$('#help').onclick=()=>info('少室山 · 团战规则','所有玩家共用一个战场：选择侠客后点击「直接参战」。开局前有 10 秒集结倒计时，进入的玩家会自动平衡双方并分配侠客；对局中也依然可以接管尚未倒下的电脑侠客。空位由电脑补齐。\n\n双方各三名侠客，击败对方全队获胜。每局上限 240 秒（4 分钟），时间到后按全队剩余气血判定胜负。\n\nW A S D 移动，也可以直接点击战场地面移动。J 普攻，K 绝技，L 大招，空格闪避，F 格挡。按住可连续施放。自动瞄准范围内最近的敌人。\n\n闪避和格挡冷却均为 1 秒：闪避短暂无敌；格挡招架 0.6 秒，减免七成伤害并免疫控制。\n\n脚下金圈是你，蓝色为青岚，红色为赤霄。手机用左侧摇杆和右侧招式按钮。对局中打开说明不会暂停。')
+$('#help').onclick=()=>info('少室山 · 团战规则','所有玩家共用一个战场：选择侠客后点击「直接参战」。开局前有 3 秒集结倒计时，进入的玩家会自动平衡双方并分配侠客；对局中也依然可以接管尚未倒下的电脑侠客。空位由电脑补齐。\n\n双方各三名侠客，击败对方全队获胜。每局上限 240 秒（4 分钟），时间到后按全队剩余气血判定胜负。\n\nW A S D 移动，也可以直接点击战场地面移动。鼠标右键点击敌人可以锁定目标，右键空地取消锁定。\n\nJ / Z 普攻，K / X 绝技，L / C 大招，空格闪避，F 格挡。按住可连续施放。\n\n闪避和格挡冷却均为 1 秒：闪避短暂无敌；格挡招架 0.6 秒，减免七成伤害并免疫控制。\n\n脚下金圈是你，蓝色为青岚，红色为赤霄。手机用左侧摇杆和右侧招式按钮。对局中打开说明不会暂停。')
 $('#share').onclick=async()=>{
  const ips=await fetch(new URL('lan',location.href)).then(r=>r.json()).catch(()=>[])
  const urls=(ips.length?ips:[location.hostname]).map(host=>{
@@ -309,6 +312,7 @@ $('#confirm').onclick=()=>dialog.close()
 $('#mute').onclick=()=>{muted=!muted;$('#mute').textContent='音效 '+(muted?'关':'开');note()}
 $('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
 const actions=['KeyJ','KeyK','KeyL','Space','KeyF']
+const keyAlias={KeyZ:'KeyJ',KeyX:'KeyK',KeyC:'KeyL'}
 function emit(){
  if(phase!=='battle'||countdown>0||ws.readyState!==1)return
  const flip=pick<3?1:-1
@@ -321,18 +325,19 @@ function emit(){
   else{x=dx/d*flip;z=dz/d*flip}
  }
  const use=[4,3,2,1,0].filter(s=>held.has(s)||keys.has(actions[s]))
- send({type:'input',x:x*flip,z:z*flip,use})
+ send({type:'input',x:x*flip,z:z*flip,use,target:locked})
 }
 function resetKeys(){keys.clear();held.clear();touch.x=touch.z=0;cancelClick();emit()}
 setInterval(emit,40)
 setInterval(()=>{if(phase==='battle'&&ws?.readyState===1)send({type:'ping',t:performance.now()})},1000)
 onkeydown=e=>{
  if(phase!=='battle'||e.repeat||dialog.open)return
- if(actions.includes(e.code))e.preventDefault()
- if(['KeyW','KeyA','KeyS','KeyD'].includes(e.code))cancelClick()
- keys.add(e.code);emit()
+ const code=keyAlias[e.code]||e.code
+ if(actions.includes(code))e.preventDefault()
+ if(['KeyW','KeyA','KeyS','KeyD'].includes(code))cancelClick()
+ keys.add(code);emit()
 }
-onkeyup=e=>{keys.delete(e.code);emit()}
+onkeyup=e=>{keys.delete(keyAlias[e.code]||e.code);emit()}
 onblur=resetKeys
 const stick=$('#stick')
 stick.onpointerdown=e=>{cancelClick();stick.setPointerCapture(e.pointerId);stick.onpointermove(e)}
@@ -343,11 +348,28 @@ stick.onpointermove=e=>{
 }
 stick.onlostpointercapture=()=>{touch.x=touch.z=0;emit()}
 const ray=new T.Raycaster(),groundPlane=new T.Plane(new T.Vector3(0,1,0),0),groundPoint=new T.Vector3()
+$('#view').addEventListener('contextmenu',ev=>ev.preventDefault())
 $('#view').addEventListener('pointerdown',ev=>{
- if(phase!=='battle'||!game||countdown>0||me<0||ev.button!==0)return
+ if(phase!=='battle'||!game||countdown>0||me<0)return
  const player=game.actors[pick]
  if(!player?.hp)return
  const rect=$('#view').getBoundingClientRect()
+ if(ev.button===2){
+  const radius=Math.max(46,Math.min(rect.width,rect.height)*.075)
+  let best=-1,bestD=radius
+  for(const a of game.actors){
+   if(!a.hp||a.side===player.side)continue
+   const v=new V(a.x,1.05,a.z).project(cam)
+   const sx=rect.left+(v.x*.5+.5)*rect.width,sy=rect.top+(-v.y*.5+.5)*rect.height
+   const d=Math.hypot(ev.clientX-sx,ev.clientY-sy)
+   if(d<bestD){bestD=d;best=a.i}
+  }
+  locked=best===locked?-1:best
+  lockRing.visible=false
+  note(locked>=0?620:250)
+  return
+ }
+ if(ev.button!==0)return
  ray.setFromCamera({x:((ev.clientX-rect.left)/rect.width)*2-1,y:-((ev.clientY-rect.top)/rect.height)*2+1},cam)
  if(!ray.ray.intersectPlane(groundPlane,groundPoint))return
  clickTarget.x=Math.max(-9.4,Math.min(9.4,groundPoint.x))
@@ -358,6 +380,10 @@ $('#view').addEventListener('pointerdown',ev=>{
 })
 function battle(dt){
  const me=game.actors[pick],flip=pick<3?1:-1
+ if(locked>=0){
+  const lt=game.actors[locked]
+  if(!lt||!lt.hp||lt.side===me.side)clearLock()
+ }
  if(me.hp){
   if(!pred.ready){pred.x=me.x;pred.z=me.z;pred.ready=true}
   const error=Math.hypot(pred.x-me.x,pred.z-me.z)
@@ -414,11 +440,19 @@ function battle(dt){
   tag.hidden=!a.hp
   tag.style.left=`${Math.min(94,Math.max(6,50+v.x*50))}%`;tag.style.top=`${Math.min(96,Math.max(16,50-v.y*50))}%`
   tag.style.color=mine?'#ffe2a0':colors[a.side]
-  tag.firstChild.textContent=`${mine?'◆ ':''}${roles[a.i].name} · ${seats[a.i]||'电脑'}`
+  tag.firstChild.textContent=`${locked===a.i?'◎ ':mine?'◆ ':''}${roles[a.i].name} · ${seats[a.i]||'电脑'}`
   const hp=tag.querySelector('i')
   hp.style.width=`${100*a.hp/roles[a.i].hp}%`;hp.style.background=colors[a.side]
   tag.lastChild.textContent=a.stun?'定身':a.block?'格挡':a.mirror?'反弹':a.shield?'护甲':a.inv?'闪避':a.slow?'减速':a.toxin?'中毒':''
  }
+ if(locked>=0){
+  const lb=fighters[locked]
+  lockRing.position.set(lb.p.x,.07,lb.p.z)
+  lockRing.rotation.z=clock*1.4
+  lockRing.scale.setScalar(1+.07*Math.sin(clock*7))
+  lockRing.material.opacity=.72+.22*Math.sin(clock*7)
+  lockRing.visible=true
+ }else lockRing.visible=false
  buttons.forEach((b,s)=>{
   const t=me.cd[s],i=b.querySelector('i')
   i.style.height=`${100*t/skill(pick,s)[1]}%`;i.textContent=t>0?t.toFixed(1):''
