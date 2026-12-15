@@ -1,4 +1,4 @@
-import {roles,skill} from './roles.mjs'
+import {roles,skill,MATCH_TIME} from './roles.mjs'
 const clamp=x=>Math.max(-9.4,Math.min(9.4,x))
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 function aim(a,b){
@@ -15,7 +15,7 @@ export function newMatch(){
   hp:role.hp,cd:[0,0,0,0,0],stun:0,slow:0,shield:0,mirror:0,inv:0,block:0,
   toxin:0,heal:0,damage:0,busy:0,run:false,hit:0
  }))
- return {actors,events:[],fx:[],zones:[],time:123,winner:null}
+ return {actors,events:[],fx:[],zones:[],time:MATCH_TIME,winner:null}
 }
 function deal(g,a,b,n,reflectable=true){
  if(!a.hp||!b.hp||b.inv>0)return 0
@@ -26,7 +26,7 @@ function deal(g,a,b,n,reflectable=true){
  if(loss>0)g.fx.push({k:'hit',i:b.i,by:a.i,n:loss,x:b.x,z:b.z,blocked,mirror:reflect,ko:b.hp<=0})
  if(reflect){
   g.events.push({i:b.i,s:1,k:'ray',x:b.x,z:b.z,X:a.x,Z:a.z,r:1})
-  deal(g,b,a,n*.7,false)
+  deal(g,b,a,n*.55,false)
  }
  return loss
 }
@@ -69,7 +69,7 @@ function cast(g,a,s,targets,dx,dz){
  }else if(k==='north'){
   let absorbed=0
   for(const b of targets)if(distance(a,b)<=r)absorbed+=deal(g,a,b,n)
-  for(const ally of g.actors)if(ally.side===a.side&&ally.hp&&distance(a,ally)<=r+1)restore(g,a,ally,32+Math.round(absorbed*.34))
+  for(const ally of g.actors)if(ally.side===a.side&&ally.hp&&distance(a,ally)<=r+1)restore(g,a,ally,55+Math.round(absorbed*.42))
  }else if(k==='burst'){
   for(const b of targets){
    if(distance(a,b)>r)continue
@@ -81,7 +81,7 @@ function cast(g,a,s,targets,dx,dz){
     b.toxin=3;b.source=a.i
    }
   }
- }else if(k==='reflect')a.mirror=1.8
+ }else if(k==='reflect')a.mirror=1.5
  else{
   if(k==='armor')a.shield=5
   if(k==='line'){event.X=a.x+ux*r;event.Z=a.z+uz*r}
@@ -121,7 +121,7 @@ function bot(g,a,t){
 export function advance(g,inputs,dt){
  if(g.winner!==null)return
  g.time=Math.max(0,g.time-dt)
- if(g.time>120)return
+ if(g.time>MATCH_TIME)return
  for(const z of g.zones){
   z.life-=dt;z.tick-=dt
   if(z.tick<=0){
