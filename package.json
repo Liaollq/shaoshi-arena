@@ -1,13 +1,21 @@
 {
   "name": "shaoshi-arena",
+  "version": "1.0.0",
   "private": true,
+  "description": "少室山·风云决：3v3 实时联机武侠团战网页游戏",
+  "license": "MIT",
   "engines": {
-    "node": "22.x"
+    "node": ">=20"
   },
   "scripts": {
-    "start": "node server.mjs"
+    "dev": "node arena/server.mjs",
+    "start": "node arena/server.mjs",
+    "build": "node arena/deploy.mjs",
+    "test": "node arena/test.mjs"
   },
   "dependencies": {
-    "ws": "8.23.2"
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0",
+    "ws": "^8.23.2"
   }
 }

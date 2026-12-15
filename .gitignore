@@ -1,0 +1,8 @@
+node_modules/
+arena/render/
+*.log
+.env
+.env.*
+gateway.env
+.DS_Store
+Thumbs.db

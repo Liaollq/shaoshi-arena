@@ -4,6 +4,6 @@ services:
     runtime: node
     region: singapore
     plan: free
-    buildCommand: npm install --omit=dev
+    buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /

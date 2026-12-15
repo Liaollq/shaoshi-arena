@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>少室山 · 风云决 | 3V3 武侠团战</title>
 <style>
-@font-face{font-family:ink;src:url(/title.ttf)}
+@font-face{font-family:ink;src:url(title.ttf)}
 *{box-sizing:border-box;touch-action:manipulation}
 body{margin:0;overflow:hidden;background:#091720;color:#f0e7d2;font-family:SimSun,serif;user-select:none}
 canvas,main,#field,#result{position:absolute;inset:0;width:100%;height:100%}
@@ -50,9 +50,11 @@ input{user-select:text;touch-action:auto;font-size:16px;width:15vw}
 #field{background:linear-gradient(#010912ae,transparent 19% 74%,#030710d1);pointer-events:none;text-shadow:0 1px 3px #000}
 #score{position:absolute;left:50%;transform:translateX(-50%);top:4%;font:bold 22px Georgia;white-space:nowrap;display:flex;align-items:center;gap:1em}
 #score span{font:normal 25px ink}
+#score b{font:13px Arial;color:#b3c4ce;letter-spacing:.04em;margin-left:1.4em;opacity:.86}
 #banner{position:absolute;text-align:center;top:31%;width:100%;font:normal 48px ink;color:#ffdda1}
-#powers{position:absolute;bottom:4%;display:flex;gap:12px;left:50%;transform:translateX(-50%)}
-#powers button{position:relative;pointer-events:auto;width:clamp(78px,9vw,118px);height:62px;border:1px solid #d9b36c;background:#091825e3;font-weight:bold;font-size:16px;overflow:hidden;touch-action:none}
+#powers{position:absolute;bottom:4%;display:flex;gap:10px;left:50%;transform:translateX(-50%)}
+#powers button{position:relative;pointer-events:auto;width:clamp(76px,8.8vw,112px);height:68px;padding:0 2px;border:1px solid #d9b36c;background:#091825e3;font-weight:bold;font-size:14px;line-height:1.15;overflow:hidden;touch-action:none}
+#powers em{font-size:12px}
 #powers em{font:13px Georgia;color:#ffdc9f;display:block;margin-bottom:6px}
 #powers i{position:absolute;inset:auto 0 0;background:#3b5769bd;font:normal 15px Arial;display:grid;place-items:center}
 .tag{position:absolute;transform:translate(-50%,-100%);text-align:center;font:bold 13px SimSun;white-space:nowrap;text-shadow:1px 2px 3px #000}
@@ -69,7 +71,7 @@ dialog::backdrop{background:#000a;backdrop-filter:blur(5px)}
 dialog p{margin:16px auto;overflow-wrap:anywhere;text-align:left;white-space:pre-line;user-select:text}
 dialog h3{font-size:23px;color:#f8dcab}
 [hidden]{display:none!important}
-@media(pointer:coarse){#stick{display:grid}#powers{left:auto;right:4%;transform:none;gap:5px}#powers button{width:70px;font-size:14px}}
+@media(pointer:coarse){#stick{display:grid}#powers{left:auto;right:3%;transform:none;gap:4px;width:164px;flex-wrap:wrap;justify-content:flex-end}#powers button{width:78px;font-size:13px}}
 @media(max-width:850px){
  .side{width:29vw}#left{left:3vw}#right{right:3vw}#status,nav{font-size:12px}
  .slot label{font-size:10px;top:68%}.slot em{font-size:10px;letter-spacing:0}.slot{gap:4%}
@@ -106,4 +108,4 @@ dialog h3{font-size:23px;color:#f8dcab}
 <nav><button id="help">玩法</button><button id="mute">音效 开</button><button id="full">全屏</button></nav>
 <div id="toast" hidden></div>
 <dialog><h3></h3><p></p><button class="btn primary" id="confirm">知道了</button></dialog>
-<script src="/app.js"></script>
+<script src="app.js"></script>

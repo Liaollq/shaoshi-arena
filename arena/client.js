@@ -1,0 +1,329 @@
+import * as T from 'three'
+import {scene,cam,draw,$,V,mesh,glow,group,maples,pi} from '../ink/world'
+import {actor} from '../ink/actor'
+import {roles,teams,skill} from './roles.mjs'
+
+const colors=['#7fe1ff','#ff8971']
+const glyphs=[
+ 'M30 4 14 25h10L15 43l14-7-4 17 19-26H33L44 9l-15 9z',
+ 'M30 5v50M9 18l42 24M9 42l42-24M23 11l7 7 7-7M23 49l7-7 7 7M10 27l9-4-1-9M42 46l-1-9 9-4M10 33l9 4-1 9M42 14l-1 9 9 4',
+ 'M30 3l4 22 18 5-18 4-4 23-4-23-18-4 18-5zM12 12l9 7m18 22 9 7M12 48l9-7m18-22 9-7',
+ 'M12 35C3 12 39 2 42 25 44 41 22 38 30 23M48 25c9 23-27 33-30 10-2-16 20-13 12 2M7 31l6 7 4-8M53 29l-6-7-4 8',
+ 'M30 6 49 14l-3 22-16 17-16-17-3-22zM30 14l9 13-9 17-9-17zM30 15v28',
+ 'M30 37C10 20 30 5 30 5s20 15 0 32C23 13 7 19 7 19s0 23 23 18C37 13 53 19 53 19s0 23-23 18M10 37q9 17 20 0 11 17 20 0M30 37v16'
+]
+const fighters=roles.map((role,id)=>actor('hero',{id,robe:role.robe,trim:parseInt(role.color.slice(1),16)}))
+let ws,room=null,pick=0,phase='home',game=null,clock=0,last=0,timer,ready=false,muted=false,audio,toastTimer,ping=0,fps=60,frameCount=0,fpsAt=0
+const keys=new Set(),held=new Set(),touch={x:0,z:0},dialog=$('dialog'),pred={x:0,z:0,ready:false}
+const send=data=>{if(ws?.readyState===1)ws.send(JSON.stringify(data));else toast('正在连接服务器')}
+function toast(text){
+ $('#toast').textContent=text;$('#toast').hidden=false
+ clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,2400)
+}
+function note(freq=390){
+ if(!window.AudioContext||muted)return
+ audio??=new AudioContext()
+ const osc=audio.createOscillator(),gain=audio.createGain()
+ osc.frequency.value=freq;osc.frequency.exponentialRampToValueAtTime(freq*.24,audio.currentTime+.26)
+ gain.gain.value=.086;gain.gain.exponentialRampToValueAtTime(.0001,audio.currentTime+.31)
+ osc.connect(gain).connect(audio.destination);osc.start();osc.stop(audio.currentTime+.35)
+}
+const slots=roles.map((role,i)=>{
+ const btn=document.createElement('button')
+ btn.className='slot';btn.innerHTML=`<svg viewBox="0 0 60 60" style="color:${role.color}" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"><circle cx="30" cy="30" r="28" opacity=".33"/><path d="${glyphs[i]}"/></svg><strong>${role.name}<em>${role.job}</em></strong><label></label>`
+ btn.onclick=()=>{
+  if(i===pick)return
+  note(320+i*49)
+  if(room)send({type:'pick',i})
+  else{pick=i;lobby()}
+ }
+ $(i<3?'#left':'#right').append(btn);return btn
+})
+function lobby(){
+ $('main').hidden=false;$('#field').hidden=$('#result').hidden=true
+ $('#home').hidden=!!room;$('#room').hidden=!room
+ $('#status').textContent=!ready?'正在连接':room?`房间 ${room.code}　${room.seats.filter(Boolean).length}/6`:'联机大厅'
+ $('#status').style.setProperty('--online',ready?'#70ebbb':'#ee7559')
+ $('#create').disabled=$('#join').disabled=!ready
+ if(room){
+  pick=room.me
+  $('#start').disabled=room.host!==pick
+  $('#start').textContent=room.host===pick?'开始对战':'等待房主'
+ }
+ slots.forEach((btn,i)=>{
+  btn.classList.toggle('selected',i===pick)
+  btn.setAttribute('aria-pressed',i===pick)
+  btn.querySelector('label').textContent=room?(i===pick?'我':room.seats[i]||'电脑')+(room.host===i?' · 房主':''):i===pick?'已选':''
+  btn.disabled=!!room?.seats[i]&&i!==pick
+ })
+ $('#arts').innerHTML=roles[pick].skills.map(([name,cd,,,,desc],i)=>`<div><b><kbd>${'JKL'[i]}</kbd>${name}</b>　<small style="letter-spacing:0">${cd}s</small><p>${desc}</p></div>`).join('')
+ $('#tip').textContent=room?'点击空位可以更换阵营或侠客　·　开战后空位由电脑补齐':'选择侠客后创建或加入房间　·　空位由电脑补齐'
+ fighters.forEach((a,i)=>{
+  a.root.visible=a.shadow.visible=i===pick
+  a.root.rotation.x=0;a.action='';a.run=a.hit=0;a.ring.visible=false
+  a.p.set(0,0,4);a.yaw=pi-.32
+ })
+ preview.visible=maples.visible=true
+ previewLight.color.set(roles[pick].color)
+ for(const o of preview.children)o.material.color.set(roles[pick].color)
+}
+function setHome(){
+ phase='home';room=null;game=null;clearEffects();resetKeys();lobby()
+}
+const preview=group(scene,0,.025,4)
+const previewLight=new T.PointLight(0xffddaa,5,4)
+scene.add(previewLight);previewLight.position.set(-1,1.9,5.55)
+for(const radius of [1,1.08,1.36]){
+ const ring=mesh(preview,new T.RingGeometry(radius,radius+.013,96),new T.MeshBasicMaterial({transparent:true,opacity:.65,side:T.DoubleSide}))
+ ring.rotation.x=-pi/2
+}
+for(let j=0;j<65;j++){
+ const a=j*2.4
+ glow(preview,Math.sin(a)*1.05,0,Math.cos(a)*1.05,.064,.087,0xffc55c)
+}
+const tags=roles.map(()=>{
+ const el=document.createElement('div');el.className='tag'
+ el.innerHTML='<span></span><div><i></i></div><b></b>';$('#field').append(el);return el
+})
+const buttons=['J','K','L','空格','F'].map((key,s)=>{
+ const b=document.createElement('button')
+ b.innerHTML=`<em>${key}</em><span></span><i></i>`
+ b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);held.add(s);emit()}
+ b.onlostpointercapture=()=>{held.delete(s);emit()}
+ $('#powers').append(b)
+ return b
+})
+const effects=[]
+function clearEffects(){
+ while(effects.length)disposeEffect(effects.pop())
+}
+function disposeEffect({o}){
+ o.removeFromParent();o.geometry.dispose();o.material.dispose()
+}
+function visual(e){
+ const a=fighters[e.i]
+ if(e.k==='block'){
+  a.action='guard';a.time=0;a.dur=.6
+  const mat=new T.MeshBasicMaterial({color:0x9bdcff,transparent:true,side:T.DoubleSide,blending:T.AdditiveBlending,depthWrite:false})
+  const o=mesh(scene,new T.RingGeometry(.9,1,64),mat,e.x,.12,e.z)
+  o.rotation.x=-pi/2
+  effects.push({o,beam:false,cloud:false,r:1.75,t:0,d:.58})
+  if(e.i===pick)note(585)
+  return
+ }
+ a.action=e.k==='dash'||e.k==='blink'?'roll':e.s?'heavy':'light'
+ a.time=0;a.dur=.48
+ if(e.i===pick)note([270,490,160,340][e.s])
+ const color=e.k==='heal'?0x65ff96:roles[e.i].color
+ const beam=['ray','frost','venom','line','rush','blink','dash'].includes(e.k)
+ const cloud=e.k==='cloud'
+ const mat=new T.MeshBasicMaterial({color,transparent:true,blending:T.AdditiveBlending,side:T.DoubleSide,depthWrite:false})
+ const v=new V(e.x,1,e.z),end=new V(e.X,1,e.Z)
+ let o
+ if(beam){
+  o=mesh(scene,new T.CylinderGeometry(.038,e.k==='line'?.22:.074,v.distanceTo(end),8),mat)
+  o.position.lerpVectors(v,end,.5)
+  o.quaternion.setFromUnitVectors(new V(0,1,0),end.sub(v).normalize())
+ }else if(cloud){
+  o=mesh(scene,new T.CircleGeometry(3.2,48),mat,e.X,.06,e.Z)
+  o.rotation.x=-pi/2
+ }else{
+  o=mesh(scene,new T.RingGeometry(.92,1,64),mat,e.x,.18,e.z)
+  o.rotation.x=-pi/2
+ }
+ effects.push({o,beam,cloud,r:e.r||2,t:0,d:cloud?5:beam?.29:.58})
+}
+function start(){
+ phase='battle';game=null;pred.ready=false;resetKeys();clearEffects()
+ preview.visible=previewLight.visible=maples.visible=false
+ $('main').hidden=$('#result').hidden=true;$('#field').hidden=false;$('#banner').textContent=''
+ $('#toast').hidden=true
+ fighters.forEach((a,i)=>{
+  a.p.set((i%3-1)*4,0,i<3?6:-6);a.root.visible=a.shadow.visible=true
+  a.root.rotation.x=0;a.ring.visible=true;a.ring.scale.setScalar(i===pick?.99:.68)
+  a.action='';a.time=a.dur=0
+ })
+ buttons.forEach((b,s)=>b.querySelector('span').textContent=skill(pick,s)[0])
+}
+function result(){
+ phase='end';resetKeys()
+ $('#field').hidden=true;$('#result').hidden=false
+ $('#result h1').textContent=game.winner===2?'平局':game.winner===game.actors[pick].side?'大胜':'惜败'
+ $('#result p').textContent=game.winner===2?'双方气血相同':teams[game.winner]+'阵营获胜'
+ const table=$('table')
+ table.innerHTML='<tr><th>侠客</th><th>玩家</th><th>伤害</th><th>治疗</th><th>剩余气血</th></tr>'
+ for(const a of game.actors){
+  let row=table.insertRow();row.style.color=colors[a.side]
+  for(const val of [roles[a.i].name,room.seats[a.i]||'电脑',a.damage,a.heal,a.hp])row.insertCell().textContent=val
+ }
+ $('#again').disabled=room.host!==pick
+ $('#again').textContent=room.host===pick?'重新选角':'等待房主'
+}
+function connect(){
+ const endpoint=new URL('play',location.href)
+ endpoint.protocol=location.protocol==='https:'?'wss:':'ws:'
+ ws=new WebSocket(endpoint)
+ ws.onopen=()=>{ready=true;lobby()}
+ ws.onclose=()=>{
+  ready=false;setHome();toast('连接中断，正在重连')
+  clearTimeout(timer);timer=setTimeout(connect,1800)
+ }
+ ws.onmessage=({data})=>{
+  const msg=JSON.parse(data)
+  switch(msg.type){
+   case 'error':toast(msg.text);break
+   case 'room':
+    room=msg;pick=msg.me
+    if(phase==='home'||phase==='room'){phase='room';lobby()}
+    else if(phase==='end')result()
+    break
+   case 'left':setHome();break
+   case 'pong':ping=Math.max(0,Math.round(performance.now()-msg.t));break
+   case 'start':start();break
+   case 'lobby':phase='room';game=null;clearEffects();lobby();break
+   case 'tick':
+    game=msg.g
+    for(const e of game.events)visual(e)
+    if(game.winner!==null)result()
+    break
+  }
+ }
+}
+function enter(type){
+ note()
+ if(type==='join'&&!/^\d{6}$/.test($('#code').value.trim()))return toast('请输入六位房间号')
+ send({type,i:pick,nick:$('#nick').value,code:$('#code').value.trim()})
+}
+$('#create').onclick=()=>enter('create')
+$('#join').onclick=()=>enter('join')
+$('#code').value=new URLSearchParams(location.search).get('room')?.slice(0,6)||''
+$('#code').onkeydown=e=>{if(e.key==='Enter')enter('join')}
+$('#start').onclick=()=>{note();send({type:'start'})}
+$('#again').onclick=()=>send({type:'lobby'})
+$('#quit').onclick=$('#leave').onclick=()=>send({type:'leave'})
+function info(title,text){
+ $('dialog h3').textContent=title;$('dialog p').textContent=text;dialog.showModal()
+}
+$('#help').onclick=()=>info('少室山 · 团战规则','双方各三名侠客，击败对方全队获胜。120 秒后按全队剩余气血判定胜负。\n\nW A S D 移动，J 普攻，K 绝技，L 大招，空格闪避，F 格挡。按住可连续施放。自动瞄准范围内最近的敌人。\n\n闪避和格挡冷却均为 1 秒：闪避短暂无敌；格挡招架 0.6 秒，减免七成伤害并免疫控制。\n\n脚下金圈是你，蓝色为青岚，红色为赤霄。手机用左侧摇杆和右侧招式按钮。对局中打开说明不会暂停。')
+$('#share').onclick=async()=>{
+ const code=room.code,ips=await fetch(new URL('lan',location.href)).then(r=>r.json()).catch(()=>[])
+ const urls=(ips.length?ips:[location.hostname]).map(host=>{
+  const link=new URL('./',location.href)
+  link.hostname=host
+  if(location.port)link.port=location.port
+  link.searchParams.set('room',code)
+  return link.href
+ })
+ let copied=false
+ try{await navigator.clipboard.writeText(urls[0]);copied=true}catch{}
+ info('房间号 '+code,`${copied?'已复制邀请链接。':''}朋友打开链接，选择侠客后点击「加入房间」。\n\n${urls.join('\n')}`)
+}
+$('#confirm').onclick=()=>dialog.close()
+$('#mute').onclick=()=>{muted=!muted;$('#mute').textContent='音效 '+(muted?'关':'开');note()}
+$('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+const actions=['KeyJ','KeyK','KeyL','Space','KeyF']
+function emit(){
+ if(phase!=='battle'||ws.readyState!==1)return
+ const flip=pick<3?1:-1
+ const x=touch.x+Number(keys.has('KeyD'))-Number(keys.has('KeyA'))
+ const z=touch.z+Number(keys.has('KeyS'))-Number(keys.has('KeyW'))
+ const use=[4,3,2,1,0].filter(s=>held.has(s)||keys.has(actions[s]))
+ send({type:'input',x:x*flip,z:z*flip,use})
+}
+function resetKeys(){keys.clear();held.clear();touch.x=touch.z=0;emit()}
+setInterval(emit,40)
+setInterval(()=>{if(phase==='battle'&&ws?.readyState===1)send({type:'ping',t:performance.now()})},1000)
+onkeydown=e=>{
+ if(phase!=='battle'||e.repeat||dialog.open)return
+ if(actions.includes(e.code))e.preventDefault()
+ keys.add(e.code);emit()
+}
+onkeyup=e=>{keys.delete(e.code);emit()}
+onblur=resetKeys
+const stick=$('#stick')
+stick.onpointerdown=e=>{stick.setPointerCapture(e.pointerId);stick.onpointermove(e)}
+stick.onpointermove=e=>{
+ if(!stick.hasPointerCapture(e.pointerId))return
+ const b=stick.getBoundingClientRect()
+ touch.x=(e.clientX-b.left-48)/33;touch.z=(e.clientY-b.top-48)/33;emit()
+}
+stick.onlostpointercapture=()=>{touch.x=touch.z=0;emit()}
+function battle(dt){
+ const me=game.actors[pick],flip=pick<3?1:-1
+ if(me.hp){
+  if(!pred.ready){pred.x=me.x;pred.z=me.z;pred.ready=true}
+  const error=Math.hypot(pred.x-me.x,pred.z-me.z)
+  if(error>2.4){pred.x=me.x;pred.z=me.z}
+  if(game.time<=120&&!me.stun){
+   const rawX=touch.x+Number(keys.has('KeyD'))-Number(keys.has('KeyA'))
+   const rawZ=touch.z+Number(keys.has('KeyS'))-Number(keys.has('KeyW'))
+   const norm=Math.max(1,Math.hypot(rawX,rawZ)),dx=rawX*flip/norm,dz=rawZ*flip/norm
+   if(dx||dz){
+    const step=dt*5.75*(me.slow>0?.5:1)
+    pred.x=Math.max(-9.4,Math.min(9.4,pred.x+dx*step))
+    pred.z=Math.max(-9.4,Math.min(9.4,pred.z+dz*step))
+   }
+  }
+  if(error<=2.4&&error>.12){
+   const k=Math.min(1,dt*3)*(error-.12)/error
+   pred.x+=(me.x-pred.x)*k;pred.z+=(me.z-pred.z)*k
+  }
+ }else pred.ready=false
+ const focus=me.hp?{x:pred.x,z:pred.z}:game.actors.find(a=>a.side===me.side&&a.hp)||me
+ const zoom=Math.max(1,Math.min(1.62,1.22/cam.aspect))
+ cam.position.set(focus.x*.81,13.5*zoom,focus.z*.81+flip*7.8)
+ cam.lookAt(focus.x*.81,0,focus.z*.81)
+ cam.updateMatrixWorld()
+ const count=side=>game.actors.filter(a=>a.hp&&a.side===side).length
+ $('#score').innerHTML=`<span style="color:${colors[0]}">青岚</span>${count(0)}　${Math.min(120,Math.ceil(game.time))}s　${count(1)}<span style="color:${colors[1]}">赤霄</span><b>${fps} FPS · ${ping}ms</b>`
+ $('#banner').textContent=game.time>120?Math.ceil(game.time-120):me.hp?'':'已倒下 · 观战中'
+ for(const a of game.actors){
+  const b=fighters[a.i],tag=tags[a.i],mine=a.i===pick
+  if(mine&&a.hp)b.p.set(pred.x,0,pred.z)
+  else b.p.lerp(new V(a.x,0,a.z),1-Math.exp(-dt*24))
+  b.yaw=a.yaw;b.run=a.run?1:0;b.hit=a.hit
+  b.time+=dt;if(b.time>=b.dur)b.action=''
+  b.root.visible=b.shadow.visible=!!a.hp
+  b.ring.material.color.set(mine?'#ffe086':colors[a.side])
+  b.eye.visible=a.stun>0||a.mirror>0||a.shield>0||a.block>0
+  b.eye.material.color.set(a.stun||a.block?0x78d5ff:0xffcd33)
+  const v=b.p.clone().add(new V(0,2.25,0)).project(cam)
+  tag.hidden=!a.hp
+  tag.style.left=`${Math.min(94,Math.max(6,50+v.x*50))}%`;tag.style.top=`${Math.min(96,Math.max(16,50-v.y*50))}%`
+  tag.style.color=mine?'#ffe2a0':colors[a.side]
+  tag.firstChild.textContent=`${mine?'◆ ':''}${roles[a.i].name} · ${room.seats[a.i]||'电脑'}`
+  const hp=tag.querySelector('i')
+  hp.style.width=`${100*a.hp/roles[a.i].hp}%`;hp.style.background=colors[a.side]
+  tag.lastChild.textContent=a.stun?'定身':a.block?'格挡':a.mirror?'反弹':a.shield?'护甲':a.inv?'闪避':a.slow?'减速':a.toxin?'中毒':''
+ }
+ buttons.forEach((b,s)=>{
+  const t=me.cd[s],i=b.querySelector('i')
+  i.style.height=`${100*t/skill(pick,s)[1]}%`;i.textContent=t>0?t.toFixed(1):''
+ })
+ for(let j=effects.length-1;j>=0;j--){
+  const fx=effects[j],p=(fx.t+=dt)/fx.d
+  if(!fx.beam&&!fx.cloud)fx.o.scale.setScalar(.15+fx.r*Math.sqrt(p))
+  fx.o.material.opacity=fx.cloud?.34+.12*Math.sin(clock*6):1-p
+  if(p>=1){disposeEffect(fx);effects.splice(j,1)}
+ }
+}
+function frame(ms){
+ requestAnimationFrame(frame)
+ frameCount++
+ if(ms-fpsAt>=500){fps=Math.round(frameCount*1000/(ms-fpsAt));frameCount=0;fpsAt=ms}
+ const dt=Math.min(.08,(ms-last)/1000);last=ms;clock+=dt
+ if(phase==='battle'&&game)battle(dt)
+ else if(phase==='home'||phase==='room'){
+  previewLight.visible=true
+  cam.position.set(0,1.42,4+Math.max(5.28,3.56/cam.aspect))
+  cam.lookAt(0,.94,4)
+  preview.rotation.y=clock*.32
+  preview.children.slice(3).forEach((o,i)=>{
+   o.position.y=(clock*.4+i*.213)%1.7
+   o.material.opacity=(1-o.position.y/1.7)*.95
+  })
+ }
+ for(const b of fighters)if(b.root.visible)b.pose(clock)
+ draw(dt)
+}
+lobby();connect();requestAnimationFrame(frame)
