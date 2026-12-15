@@ -123,7 +123,7 @@ setInterval(()=>{
    return input
   }),1/30)
   for(const p of room.slots)if(p)send(p,{type:'tick',g})
-  g.events=[]
+  g.events=[];g.fx=[]
  }
 },1000/30)
 const host=process.env.HOST||'0.0.0.0'

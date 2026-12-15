@@ -15,23 +15,28 @@ export function newMatch(){
   hp:role.hp,cd:[0,0,0,0,0],stun:0,slow:0,shield:0,mirror:0,inv:0,block:0,
   toxin:0,heal:0,damage:0,busy:0,run:false,hit:0
  }))
- return {actors,events:[],zones:[],time:123,winner:null}
+ return {actors,events:[],fx:[],zones:[],time:123,winner:null}
 }
 function deal(g,a,b,n,reflectable=true){
  if(!a.hp||!b.hp||b.inv>0)return 0
  const reflect=reflectable&&b.mirror>0
- const loss=Math.min(b.hp,Math.round(n*(b.shield>0?.4:1)*(b.block>0?.3:1)*(reflect?.3:1)))
+ const blocked=b.block>0
+ const loss=Math.min(b.hp,Math.round(n*(b.shield>0?.4:1)*(blocked?.3:1)*(reflect?.3:1)))
  b.hp-=loss;a.damage+=loss;b.hit=.15
+ if(loss>0)g.fx.push({k:'hit',i:b.i,by:a.i,n:loss,x:b.x,z:b.z,blocked,mirror:reflect,ko:b.hp<=0})
  if(reflect){
   g.events.push({i:b.i,s:1,k:'ray',x:b.x,z:b.z,X:a.x,Z:a.z,r:1})
   deal(g,b,a,n*.7,false)
  }
  return loss
 }
-function restore(a,b,n){
+function restore(g,a,b,n){
  if(!b.hp)return
  const amount=Math.min(roles[b.i].hp-b.hp,n)
- b.hp+=amount;a.heal+=amount
+ if(amount>0){
+  b.hp+=amount;a.heal+=amount
+  g.fx.push({k:'heal',i:b.i,by:a.i,n:amount,x:b.x,z:b.z})
+ }
 }
 const targeted=['wave','ray','frost','venom','line','rush','cloud']
 function cast(g,a,s,targets,dx,dz){
@@ -60,11 +65,11 @@ function cast(g,a,s,targets,dx,dz){
  }else if(k==='cloud'){
   g.zones.push({x:t.x,z:t.z,i:a.i,life:5,tick:0})
  }else if(k==='heal'){
-  for(const ally of g.actors)if(ally.side===a.side&&distance(a,ally)<=r)restore(a,ally,n)
+  for(const ally of g.actors)if(ally.side===a.side&&distance(a,ally)<=r)restore(g,a,ally,n)
  }else if(k==='north'){
   let absorbed=0
   for(const b of targets)if(distance(a,b)<=r)absorbed+=deal(g,a,b,n)
-  for(const ally of g.actors)if(ally.side===a.side&&ally.hp&&distance(a,ally)<=r+1)restore(a,ally,28+Math.round(absorbed*.28))
+  for(const ally of g.actors)if(ally.side===a.side&&ally.hp&&distance(a,ally)<=r+1)restore(g,a,ally,28+Math.round(absorbed*.28))
  }else if(k==='burst'){
   for(const b of targets){
    if(distance(a,b)>r)continue
@@ -97,7 +102,7 @@ function cast(g,a,s,targets,dx,dz){
     if(k==='ice'||k==='armor')b.stun=k==='ice'?1.5:1
     if(k==='pull'){move(b,x,z,Math.min(0,1.4-d));b.stun=.75}
    }
-   if(k==='drain')restore(a,a,Math.round(loss*.62))
+   if(k==='drain')restore(g,a,a,Math.round(loss*.62))
   }
  }
  g.events.push(event)

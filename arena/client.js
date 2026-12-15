@@ -13,8 +13,8 @@ const glyphs=[
  'M30 37C10 20 30 5 30 5s20 15 0 32C23 13 7 19 7 19s0 23 23 18C37 13 53 19 53 19s0 23-23 18M10 37q9 17 20 0 11 17 20 0M30 37v16'
 ]
 const fighters=roles.map((role,id)=>actor('hero',{id,robe:role.robe,trim:parseInt(role.color.slice(1),16)}))
-let ws,room=null,pick=0,phase='home',game=null,clock=0,last=0,timer,ready=false,muted=false,audio,toastTimer,ping=0,fps=60,frameCount=0,fpsAt=0
-const keys=new Set(),held=new Set(),touch={x:0,z:0},dialog=$('dialog'),pred={x:0,z:0,ready:false}
+let ws,room=null,pick=0,phase='home',game=null,clock=0,last=0,timer,ready=false,muted=false,audio,toastTimer,ping=0,fps=60,frameCount=0,fpsAt=0,hitStop=0,shake=0,comboCount=0,comboTimer=0
+const keys=new Set(),held=new Set(),touch={x:0,z:0},dialog=$('dialog'),pred={x:0,z:0,ready:false},floaters=[]
 const send=data=>{if(ws?.readyState===1)ws.send(JSON.stringify(data));else toast('正在连接服务器')}
 function toast(text){
  $('#toast').textContent=text;$('#toast').hidden=false
@@ -27,6 +27,64 @@ function note(freq=390){
  osc.frequency.value=freq;osc.frequency.exponentialRampToValueAtTime(freq*.24,audio.currentTime+.26)
  gain.gain.value=.086;gain.gain.exponentialRampToValueAtTime(.0001,audio.currentTime+.31)
  osc.connect(gain).connect(audio.destination);osc.start();osc.stop(audio.currentTime+.35)
+}
+function clearCombatUI(){
+ for(const f of floaters)f.el.remove()
+ floaters.length=0
+ $('#feed').innerHTML=''
+ comboCount=0;comboTimer=0;hitStop=0;shake=0
+ $('#combo').style.opacity='0'
+}
+function floatText(x,z,text,cls='',y0=1.82){
+ const el=document.createElement('div')
+ el.className='float '+cls;el.textContent=text
+ $('#field').append(el)
+ floaters.push({el,x,z,y0,rise:0,life:.86,max:.86})
+}
+function addFeed(text,mine){
+ const el=document.createElement('div')
+ el.className='feed-item'+(mine?' mine':'');el.textContent=text
+ $('#feed').append(el)
+ setTimeout(()=>{el.style.transition='opacity .35s';el.style.opacity='0';setTimeout(()=>el.remove(),380)},3200)
+}
+function handleFx(list){
+ if(!list?.length)return
+ for(const f of list){
+  if(f.k==='hit'){
+   const mine=f.by===pick||f.i===pick
+   const cls=f.blocked?'block':f.n>=40?'big':f.n<=7?'small':''
+   floatText(f.x,f.z,f.blocked?`格挡 -${f.n}`:String(f.n),cls,1.82)
+   if(f.blocked)floatText(f.x,f.z,'招架','block',2.24)
+   if(f.mirror)floatText(f.x,f.z,'斗转星移','block',2.24)
+   if(mine){
+    hitStop=Math.max(hitStop,f.n>=35?.07:.04)
+    shake=Math.max(shake,f.blocked?.06:Math.min(.3,.07+f.n*.0035))
+    note(f.blocked?760:f.n>=35?185:430)
+   }
+   if(f.ko){
+    addFeed(`${roles[f.by].name} 击败了 ${roles[f.i].name}`,f.by===pick||f.i===pick)
+    note(f.by===pick?660:220)
+   }
+   if(f.by===pick&&!f.blocked&&f.n>=12){
+    comboCount++;comboTimer=1.35
+   }
+  }else if(f.k==='heal'){
+   floatText(f.x,f.z,`+${f.n}`,'heal',1.86)
+  }
+ }
+}
+function updateFloaters(dt){
+ for(let i=floaters.length-1;i>=0;i--){
+  const f=floaters[i]
+  f.life-=dt;f.rise+=dt*.72
+  if(f.life<=0){f.el.remove();floaters.splice(i,1);continue}
+  const v=new V(f.x,f.y0+f.rise,f.z).project(cam)
+  f.el.style.left=Math.min(96,Math.max(4,50+v.x*50))+'%'
+  f.el.style.top=Math.min(94,Math.max(8,50-v.y*50))+'%'
+  const p=f.life/f.max
+  f.el.style.opacity=Math.min(1,p*2.8)
+  f.el.style.transform=`translate(-50%,-50%) scale(${p>.82?1+(p-.82)*3:1})`
+ }
 }
 const slots=roles.map((role,i)=>{
  const btn=document.createElement('button')
@@ -68,7 +126,7 @@ function lobby(){
  for(const o of preview.children)o.material.color.set(roles[pick].color)
 }
 function setHome(){
- phase='home';room=null;game=null;clearEffects();resetKeys();lobby()
+ phase='home';room=null;game=null;clearEffects();clearCombatUI();resetKeys();lobby()
 }
 const preview=group(scene,0,.025,4)
 const previewLight=new T.PointLight(0xffddaa,5,4)
@@ -134,7 +192,7 @@ function visual(e){
  effects.push({o,beam,cloud,r:e.r||2,t:0,d:cloud?5:beam?.29:.58})
 }
 function start(){
- phase='battle';game=null;pred.ready=false;resetKeys();clearEffects()
+ phase='battle';game=null;pred.ready=false;resetKeys();clearEffects();clearCombatUI()
  preview.visible=previewLight.visible=maples.visible=false
  $('main').hidden=$('#result').hidden=true;$('#field').hidden=false;$('#banner').textContent=''
  $('#toast').hidden=true
@@ -183,6 +241,7 @@ function connect(){
    case 'lobby':phase='room';game=null;clearEffects();lobby();break
    case 'tick':
     game=msg.g
+    handleFx(game.fx)
     for(const e of game.events)visual(e)
     if(game.winner!==null)result()
     break
@@ -273,7 +332,16 @@ function battle(dt){
  const zoom=Math.max(1,Math.min(1.62,1.22/cam.aspect))
  cam.position.set(focus.x*.81,13.5*zoom,focus.z*.81+flip*7.8)
  cam.lookAt(focus.x*.81,0,focus.z*.81)
+ if(shake>0){
+  cam.position.x+=(Math.random()-.5)*shake*1.8
+  cam.position.y+=(Math.random()-.5)*shake*1.8
+  cam.position.z+=(Math.random()-.5)*shake
+ }
  cam.updateMatrixWorld()
+ comboTimer-=dt
+ if(comboTimer<=0)comboCount=0
+ const comboEl=$('#combo')
+ if(comboCount>=2){comboEl.innerHTML=`<b>连 击</b>${comboCount} HIT`;comboEl.style.opacity='1'}else comboEl.style.opacity='0'
  const count=side=>game.actors.filter(a=>a.hp&&a.side===side).length
  $('#score').innerHTML=`<span style="color:${colors[0]}">青岚</span>${count(0)}　${Math.min(120,Math.ceil(game.time))}s　${count(1)}<span style="color:${colors[1]}">赤霄</span><b>${fps} FPS · ${ping}ms</b>`
  $('#banner').textContent=game.time>120?Math.ceil(game.time-120):me.hp?'':'已倒下 · 观战中'
@@ -312,8 +380,13 @@ function frame(ms){
  frameCount++
  if(ms-fpsAt>=500){fps=Math.round(frameCount*1000/(ms-fpsAt));frameCount=0;fpsAt=ms}
  const dt=Math.min(.08,(ms-last)/1000);last=ms;clock+=dt
- if(phase==='battle'&&game)battle(dt)
- else if(phase==='home'||phase==='room'){
+ shake=Math.max(0,shake-dt*2.4)
+ if(phase==='battle'&&game){
+  const frozen=hitStop>0
+  if(frozen)hitStop=Math.max(0,hitStop-dt)
+  battle(frozen?dt*.06:dt)
+  updateFloaters(dt)
+ }else if(phase==='home'||phase==='room'){
   previewLight.visible=true
   cam.position.set(0,1.42,4+Math.max(5.28,3.56/cam.aspect))
   cam.lookAt(0,.94,4)

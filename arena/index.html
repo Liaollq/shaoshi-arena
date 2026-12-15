@@ -52,6 +52,17 @@ input{user-select:text;touch-action:auto;font-size:16px;width:15vw}
 #score span{font:normal 25px ink}
 #score b{font:13px Arial;color:#b3c4ce;letter-spacing:.04em;margin-left:1.4em;opacity:.86}
 #banner{position:absolute;text-align:center;top:31%;width:100%;font:normal 48px ink;color:#ffdda1}
+.float{position:absolute;transform:translate(-50%,-50%);font:900 22px Arial;color:#fff4dd;text-shadow:0 2px 4px #000,0 0 8px currentColor;white-space:nowrap;pointer-events:none;will-change:left,top,opacity}
+.float.big{font-size:32px;color:#ffd36c}
+.float.small{font-size:15px;color:#ffe5bc;opacity:.92}
+.float.heal{color:#80ffb1}
+.float.block{font-size:19px;color:#8fdcff}
+#combo{position:absolute;right:5%;top:39%;text-align:right;font:normal 36px ink;color:#ffdf91;text-shadow:0 2px 5px #000,0 0 14px #ff9c2b;letter-spacing:.05em;opacity:0;transition:opacity .15s}
+#combo b{font:900 19px Arial;color:#fff1b8;display:block;letter-spacing:.16em;margin-bottom:2px}
+#feed{position:absolute;right:3.5%;top:19%;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+.feed-item{font-size:14px;letter-spacing:.06em;background:#07131ac2;border:1px solid #d4b47770;border-right:3px solid #e8b55e;padding:6px 11px;color:#f3e2c2;text-shadow:0 1px 2px #000;animation:feedin .22s ease-out}
+.feed-item.mine{border-color:#ffd98f;color:#fff3cf;box-shadow:0 0 12px #ffc86c33}
+@keyframes feedin{from{transform:translateX(22px);opacity:0}}
 #powers{position:absolute;bottom:4%;display:flex;gap:10px;left:50%;transform:translateX(-50%)}
 #powers button{position:relative;pointer-events:auto;width:clamp(76px,8.8vw,112px);height:68px;padding:0 2px;border:1px solid #d9b36c;background:#091825e3;font-weight:bold;font-size:14px;line-height:1.15;overflow:hidden;touch-action:none}
 #powers em{font-size:12px}
@@ -102,7 +113,7 @@ dialog h3{font-size:23px;color:#f8dcab}
 <div id="tip">选择侠客后创建或加入房间　·　空位由电脑补齐</div>
 </main>
 <section id="field" hidden>
-<div id="score"></div><div id="banner"></div><div id="powers"></div><div id="stick">✥</div>
+<div id="score"></div><div id="banner"></div><div id="combo"></div><div id="feed"></div><div id="powers"></div><div id="stick">✥</div>
 </section>
 <section id="result" hidden><div><h1></h1><p></p><table></table><button class="btn" id="quit">退出房间</button> <button class="btn primary" id="again">重新选角</button></div></section>
 <nav><button id="help">玩法</button><button id="mute">音效 开</button><button id="full">全屏</button></nav>
