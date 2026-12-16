@@ -51,6 +51,14 @@ try{
  // 已在战场中的连接不能重复加入
  c.send({type:'join',i:5,nick:'again'})
  await until(()=>c.errors.length>0)
+ // 所有已入席玩家点击准备后才开始 3 秒倒计时
+ assert.equal(a.start.prepare,true)
+ a.send({type:'ready'})
+ b.send({type:'ready'})
+ await until(()=>a.ready?.ok&&b.ready?.ok)
+ assert.equal(a.start.prepare,true)
+ c.send({type:'ready'})
+ await until(()=>a.start.prepare===false&&a.start.countdown>0)
  // 等待集结倒计时结束并自动开战
  await until(()=>a.tick?.g.time<MATCH_TIME-.5&&b.tick?.g.time<MATCH_TIME-.5)
  assert.equal(a.go.seats.length,6)
@@ -69,7 +77,7 @@ try{
  await until(()=>a.left&&b.roster?.seats[1]==='')
  const zLeave=b.tick.g.actors[1].z
  await until(()=>Math.abs(b.tick.g.actors[1].z-zLeave)>.2)
- console.log('Shared arena: countdown, auto team balance, mid-game takeover, sync, leave and bot takeover passed')
+ console.log('Shared arena: ready gate, countdown, auto team balance, mid-game takeover, sync, leave and bot takeover passed')
 }finally{
  for(const c of clients)c.socket.close()
 }

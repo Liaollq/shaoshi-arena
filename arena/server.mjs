@@ -33,7 +33,7 @@ const server=http.createServer((req,res)=>{
 })
 const wss=new WebSocketServer({server,maxPayload:1024,path:'/play'})
 // 统一共享战场：开局前有准备倒计时，玩家进入后自动平衡双方并分配侠客；空位由电脑补齐。
-const arena={slots:Array(6).fill(null),game:null,phase:'idle',countdown:0,lastCount:0}
+const arena={slots:Array(6).fill(null),game:null,phase:'idle',countdown:0,lastCount:0,ready:Array(6).fill(false)}
 function send(ws,data){
  if(ws.readyState===1&&ws.bufferedAmount<150000)ws.send(JSON.stringify(data))
 }
@@ -59,24 +59,38 @@ function autoSeat(pref){
 }
 function roster(){
  const seats=seatNames()
- const payload={type:'roster',seats,active:arena.phase==='playing',phase:arena.phase,countdown:Math.max(0,Math.ceil(arena.countdown))}
+ const payload={type:'roster',seats,ready:arena.ready,active:arena.phase==='playing',phase:arena.phase,countdown:Math.max(0,Math.ceil(arena.countdown))}
  for(const ws of wss.clients)send(ws,payload)
 }
 function clear(ws){ws.cmd={x:0,z:0,use:[],target:ws.target??-1};ws.last=Date.now();ws.buffer=[]}
-function beginCountdown(){
+function allReady(){
+ const seated=arena.slots.filter(Boolean)
+ return seated.length>0&&arena.slots.every((p,i)=>!p||arena.ready[i])
+}
+function beginPrepare(){
  arena.game=newMatch()
+ arena.phase='preparing';arena.countdown=0;arena.lastCount=0;arena.ready.fill(false)
+ for(const p of arena.slots)if(p){clear(p);p.target=-1}
+ const seats=seatNames()
+ for(const p of arena.slots)if(p)send(p,{type:'start',seats,prepare:true,countdown:0})
+ roster()
+}
+function beginCountdown(){
+ if(!arena.game)arena.game=newMatch()
  arena.phase='countdown';arena.countdown=COUNTDOWN;arena.lastCount=COUNTDOWN
  for(const p of arena.slots)if(p){clear(p);p.target=-1}
  const seats=seatNames()
- for(const p of arena.slots)if(p)send(p,{type:'start',seats,countdown:COUNTDOWN})
+ for(const p of arena.slots)if(p)send(p,{type:'start',seats,prepare:false,countdown:COUNTDOWN})
  roster()
 }
 function leave(ws){
  if(ws.i===undefined)return
  if(arena.slots[ws.i]===ws)arena.slots[ws.i]=null
+ if(ws.i!==undefined)arena.ready[ws.i]=false
  ws.i=undefined
- if(arena.slots.every(p=>!p)){arena.game=null;arena.phase='idle';arena.countdown=0}
+ if(arena.slots.every(p=>!p)){arena.game=null;arena.phase='idle';arena.countdown=0;arena.ready.fill(false)}
  roster()
+ if(arena.phase==='preparing'&&allReady())beginCountdown()
 }
 function handle(ws,m){
  if(m.type==='ping')return send(ws,{type:'pong',t:m.t})
@@ -95,21 +109,36 @@ function handle(ws,m){
    send(ws,{type:'joined',i:seat,seats,mid:true})
    roster()
   }else if(arena.phase==='countdown'){
+   arena.ready[seat]=true
    send(ws,{type:'joined',i:seat,seats,mid:false})
-   send(ws,{type:'start',seats,countdown:Math.max(1,Math.ceil(arena.countdown))})
+   send(ws,{type:'start',seats,prepare:false,countdown:Math.max(1,Math.ceil(arena.countdown))})
    send(ws,{type:'tick',g:arena.game})
+   roster()
+  }else if(arena.phase==='preparing'){
+   arena.ready[seat]=false
+   send(ws,{type:'joined',i:seat,seats,mid:false})
+   send(ws,{type:'start',seats,prepare:true,countdown:0})
    roster()
   }else{
    send(ws,{type:'joined',i:seat,seats,mid:false})
-   beginCountdown()
+   beginPrepare()
   }
   return
  }
  if(m.type==='leave'){leave(ws);send(ws,{type:'left'});return}
+ if(m.type==='ready'){
+  if(ws.i===undefined)return error('请先参战')
+  if(arena.phase!=='preparing')return
+  arena.ready[ws.i]=true
+  send(ws,{type:'ready',ok:true})
+  roster()
+  if(allReady())beginCountdown()
+  return
+ }
  if(m.type==='restart'){
   if(ws.i===undefined)return error('请先参战')
   if(arena.phase!=='ended')return
-  beginCountdown();return
+  beginPrepare();return
  }
  if(ws.i===undefined)return
  if(m.type==='input'&&arena.phase==='playing'&&arena.game&&Number.isFinite(m.x)&&Number.isFinite(m.z)&&Array.isArray(m.use)){
@@ -133,7 +162,7 @@ wss.on('connection',ws=>{
   try{m=JSON.parse(raw)}catch{return}
   if(m&&typeof m.type==='string')handle(ws,m)
  })
- send(ws,{type:'roster',seats:seatNames(),active:arena.phase==='playing',phase:arena.phase,countdown:Math.max(0,Math.ceil(arena.countdown))})
+ send(ws,{type:'roster',seats:seatNames(),ready:arena.ready,active:arena.phase==='playing',phase:arena.phase,countdown:Math.max(0,Math.ceil(arena.countdown))})
 })
 setInterval(()=>{
  for(const ws of wss.clients){

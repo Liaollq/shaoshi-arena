@@ -13,7 +13,7 @@ const glyphs=[
  'M30 37C10 20 30 5 30 5s20 15 0 32C23 13 7 19 7 19s0 23 23 18C37 13 53 19 53 19s0 23-23 18M10 37q9 17 20 0 11 17 20 0M30 37v16'
 ]
 const fighters=roles.map((role,id)=>actor('hero',{id,robe:role.robe,trim:parseInt(role.color.slice(1),16)}))
-let ws,seats=Array(6).fill(''),active=false,arenaPhase='idle',countdown=0,me=-1,pick=0,locked=-1,phase='home',game=null,clock=0,last=0,timer,ready=false,muted=false,audio,toastTimer,ping=0,fps=60,frameCount=0,fpsAt=0,hitStop=0,shake=0,comboCount=0,comboTimer=0,snapNext=false
+let ws,seats=Array(6).fill(''),active=false,arenaPhase='idle',countdown=0,preparing=false,me=-1,pick=0,locked=-1,phase='home',game=null,clock=0,last=0,timer,ready=false,muted=false,audio,toastTimer,ping=0,fps=60,frameCount=0,fpsAt=0,hitStop=0,shake=0,comboCount=0,comboTimer=0,snapNext=false
 const keys=new Set(),held=new Set(),touch={x:0,z:0},dialog=$('dialog'),pred={x:0,z:0,ready:false},floaters=[],clickTarget={x:0,z:0,active:false}
 const send=data=>{if(ws?.readyState===1)ws.send(JSON.stringify(data));else toast('正在连接服务器')}
 function toast(text){
@@ -99,7 +99,7 @@ function lobby(){
  $('main').hidden=false;$('#field').hidden=$('#result').hidden=true
  $('#leave').hidden=true
  const count=seats.filter(Boolean).length
- const status=arenaPhase==='playing'?'对战中':arenaPhase==='countdown'?`${countdown} 秒后开局`:'等待参战'
+ const status=arenaPhase==='playing'?'对战中':arenaPhase==='countdown'?`${countdown} 秒后开局`:arenaPhase==='preparing'?'等待玩家准备':'等待参战'
  $('#status').textContent=!ready?'正在连接':`共享战场　${count}/6　·　${status}`
  $('#status').style.setProperty('--online',ready?'#70ebbb':'#ee7559')
  $('#join').disabled=!ready
@@ -125,10 +125,14 @@ function cancelClick(){clickTarget.active=false;if(moveRing)moveRing.visible=fal
 function clearLock(){locked=-1;if(lockRing)lockRing.visible=false}
 function setCountdown(n){
  countdown=n
- if(phase==='battle')$('#banner').textContent=n>0?`群雄集结 · ${n} 秒后开战`:''
+ if(n>0){
+  preparing=false
+  if($('#ready'))$('#ready').hidden=true
+ }
+ if(phase==='battle')$('#banner').textContent=n>0?`群雄集结 · ${n} 秒后开战`:preparing?'等待玩家准备 · 点击「准备」开战':''
 }
 function setHome(){
- phase='home';me=-1;game=null;arenaPhase='idle';countdown=0;pred.ready=false;cancelClick();clearLock();clearEffects();clearCombatUI();resetKeys();lobby()
+ phase='home';me=-1;game=null;arenaPhase='idle';countdown=0;preparing=false;if($('#ready'))$('#ready').hidden=true;pred.ready=false;cancelClick();clearLock();clearEffects();clearCombatUI();resetKeys();lobby()
 }
 const preview=group(scene,0,.025,4)
 const previewLight=new T.PointLight(0xffddaa,5,4)
@@ -198,19 +202,22 @@ function visual(e){
  effects.push({o,beam,cloud,r:e.r||2,t:0,d:cloud?5:beam?.29:.58})
 }
 function enterBattle(){
- phase='battle';pred.ready=false;cancelClick();clearLock();resetKeys();clearEffects();clearCombatUI()
+ phase='battle';pred.ready=false;preparing=false;cancelClick();clearLock();resetKeys();clearEffects();clearCombatUI()
  preview.visible=previewLight.visible=maples.visible=false
  $('main').hidden=$('#result').hidden=true;$('#field').hidden=false;$('#banner').textContent=''
- $('#toast').hidden=true;$('#leave').hidden=false
+ $('#toast').hidden=true;$('#leave').hidden=false;$('#ready').hidden=true
  buttons.forEach((b,s)=>b.querySelector('span').textContent=skill(pick,s)[0])
 }
 function start(msg){
  game=null;snapNext=false
  if(me>=0)pick=me
  enterBattle()
+ preparing=!!msg?.prepare
+ const rb=$('#ready')
+ rb.hidden=!preparing;rb.disabled=false;rb.textContent='准 备'
  setCountdown(msg?.countdown||0)
  tags.forEach(t=>t.hidden=true)
- $('#score').innerHTML=countdown>0?'<span style="color:#ffdc9f">群雄集结</span>':''
+ $('#score').innerHTML=countdown>0?'<span style="color:#ffdc9f">群雄集结</span>':preparing?'<span style="color:#ffdc9f">等待准备</span>':''
  fighters.forEach((a,i)=>{
   a.p.set((i%3-1)*4,0,i<3?6:-6);a.root.visible=a.shadow.visible=true
   a.root.rotation.x=0;a.ring.visible=true;a.ring.scale.setScalar(i===pick?.99:.68)
@@ -218,8 +225,8 @@ function start(msg){
  })
 }
 function result(){
- phase='end';setCountdown(0);cancelClick();clearLock();resetKeys()
- $('#field').hidden=true;$('#result').hidden=false;$('#leave').hidden=true
+ phase='end';preparing=false;setCountdown(0);cancelClick();clearLock();resetKeys()
+ $('#field').hidden=true;$('#result').hidden=false;$('#leave').hidden=true;$('#ready').hidden=true
  $('#result h1').textContent=game.winner===2?'平局':game.winner===game.actors[pick].side?'大胜':'惜败'
  $('#result p').textContent=game.winner===2?'双方气血相同':teams[game.winner]+'阵营获胜'
  const table=$('table')
@@ -237,7 +244,7 @@ function connect(){
  ws=new WebSocket(endpoint)
  ws.onopen=()=>{ready=true;lobby()}
  ws.onclose=()=>{
-  ready=false;seats=Array(6).fill('');active=false;arenaPhase='idle';countdown=0;setHome();toast('连接中断，正在重连')
+  ready=false;seats=Array(6).fill('');active=false;arenaPhase='idle';countdown=0;preparing=false;setHome();toast('连接中断，正在重连')
   clearTimeout(timer);timer=setTimeout(connect,1800)
  }
  ws.onmessage=({data})=>{
@@ -258,6 +265,9 @@ function connect(){
    case 'countdown':
     setCountdown(msg.n)
     if(phase==='home'&&!$('main').hidden)lobby()
+    break
+   case 'ready':
+    if(msg.ok){$('#ready').disabled=true;$('#ready').textContent='已准备 · 等待其他玩家'}
     break
    case 'go':
     setCountdown(0);break
@@ -289,12 +299,17 @@ function joinGame(){
 }
 $('#join').onclick=joinGame
 $('#nick').onkeydown=e=>{if(e.key==='Enter')joinGame()}
+$('#ready').onclick=()=>{
+ if(phase!=='battle'||!preparing||$('#ready').disabled)return
+ note(560);$('#ready').disabled=true;$('#ready').textContent='已准备 · 等待其他玩家'
+ send({type:'ready'})
+}
 $('#again').onclick=()=>{note();send({type:'restart'})}
 $('#quit').onclick=$('#leave').onclick=()=>{note();send({type:'leave'})}
 function info(title,text){
  $('dialog h3').textContent=title;$('dialog p').textContent=text;dialog.showModal()
 }
-$('#help').onclick=()=>info('少室山 · 团战规则','所有玩家共用一个战场：选择侠客后点击「直接参战」。开局前有 3 秒集结倒计时，进入的玩家会自动平衡双方并分配侠客；对局中也依然可以接管尚未倒下的电脑侠客。空位由电脑补齐。\n\n双方各三名侠客，击败对方全队获胜。每局上限 240 秒（4 分钟），时间到后按全队剩余气血判定胜负。\n\nW A S D 移动，也可以直接点击战场地面移动。鼠标右键点击敌人可以锁定目标，右键空地取消锁定。\n\nJ / Z 普攻，K / X 绝技，L / C 大招，空格闪避，F 格挡。按住可连续施放。\n\n闪避和格挡冷却均为 1 秒：闪避短暂无敌；格挡招架 0.6 秒，减免七成伤害并免疫控制。\n\n脚下金圈是你，蓝色为青岚，红色为赤霄。手机用左侧摇杆和右侧招式按钮。对局中打开说明不会暂停。')
+$('#help').onclick=()=>info('少室山 · 团战规则','所有玩家共用一个战场：选择侠客后点击「直接参战」进入准备阶段，再点击「准备」；所有玩家都准备后进入 3 秒集结倒计时自动开战。进入的玩家会自动平衡双方并分配侠客；对局中也依然可以接管尚未倒下的电脑侠客。空位由电脑补齐。\n\n双方各三名侠客，击败对方全队获胜。每局上限 150 秒（2 分 30 秒），时间到后按全队剩余气血判定胜负。\n\nW A S D 移动，也可以直接点击战场地面移动。鼠标右键点击敌人可以锁定目标，右键空地取消锁定。\n\nJ / Z 普攻，K / X 绝技，L / C 大招，空格闪避，F 格挡。按住可连续施放。\n\n闪避和格挡冷却均为 1 秒：闪避短暂无敌；格挡招架 0.6 秒，减免七成伤害并免疫控制。\n\n脚下金圈是你，蓝色为青岚，红色为赤霄。手机用左侧摇杆和右侧招式按钮。对局中打开说明不会暂停。')
 $('#share').onclick=async()=>{
  const ips=await fetch(new URL('lan',location.href)).then(r=>r.json()).catch(()=>[])
  const urls=(ips.length?ips:[location.hostname]).map(host=>{
@@ -314,7 +329,7 @@ $('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():docu
 const actions=['KeyJ','KeyK','KeyL','Space','KeyF']
 const keyAlias={KeyZ:'KeyJ',KeyX:'KeyK',KeyC:'KeyL'}
 function emit(){
- if(phase!=='battle'||countdown>0||ws.readyState!==1)return
+ if(phase!=='battle'||countdown>0||preparing||ws.readyState!==1)return
  const flip=pick<3?1:-1
  let x=touch.x+Number(keys.has('KeyD'))-Number(keys.has('KeyA'))
  let z=touch.z+Number(keys.has('KeyS'))-Number(keys.has('KeyW'))
