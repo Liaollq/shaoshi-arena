@@ -38,27 +38,29 @@ try{
  const [a,b,c,d]=clients
  // 开局前进入的玩家自动分配并平衡队伍
  a.send({type:'join',i:1,nick:'p0'})
- await until(()=>a.joined&&a.start)
+ await until(()=>a.joined&&a.roster?.phase==='preparing')
  assert.equal(a.joined.i,1)
+ assert.equal(a.start,undefined)
  b.send({type:'join',i:1,nick:'p1'})
- await until(()=>b.joined&&b.start)
+ await until(()=>b.joined&&b.roster?.seats.filter(Boolean).length===2)
  assert.equal(b.joined.i,4)
  c.send({type:'join',i:1,nick:'p2'})
- await until(()=>c.joined&&c.start)
+ await until(()=>c.joined&&a.roster?.seats.filter(Boolean).length===3)
  assert.equal(c.joined.i,0)
- await until(()=>a.roster?.seats.filter(Boolean).length===3)
  assert.deepEqual([a.roster.seats[0],a.roster.seats[1],a.roster.seats[4]],['p2','p0','p1'])
+ assert.equal(a.roster.ready.filter(Boolean).length,0)
  // 已在战场中的连接不能重复加入
  c.send({type:'join',i:5,nick:'again'})
  await until(()=>c.errors.length>0)
- // 所有已入席玩家点击准备后才开始 3 秒倒计时
- assert.equal(a.start.prepare,true)
+ // 人在选角界面点击准备：全部真人准备后才开始倒计时（未入席电脑无需准备）
  a.send({type:'ready'})
  b.send({type:'ready'})
  await until(()=>a.ready?.ok&&b.ready?.ok)
- assert.equal(a.start.prepare,true)
+ await delay(120)
+ assert.equal(a.start,undefined)
+ assert.equal(a.roster.phase,'preparing')
  c.send({type:'ready'})
- await until(()=>a.start.prepare===false&&a.start.countdown>0)
+ await until(()=>a.start?.countdown>0)
  // 等待集结倒计时结束并自动开战
  await until(()=>a.tick?.g.time<MATCH_TIME-.5&&b.tick?.g.time<MATCH_TIME-.5)
  assert.equal(a.go.seats.length,6)

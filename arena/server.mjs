@@ -72,7 +72,7 @@ function beginPrepare(){
  arena.phase='preparing';arena.countdown=0;arena.lastCount=0;arena.ready.fill(false)
  for(const p of arena.slots)if(p){clear(p);p.target=-1}
  const seats=seatNames()
- for(const p of arena.slots)if(p)send(p,{type:'start',seats,prepare:true,countdown:0})
+ for(const p of arena.slots)if(p)send(p,{type:'prepare',seats,ready:arena.ready})
  roster()
 }
 function beginCountdown(){
@@ -117,7 +117,6 @@ function handle(ws,m){
   }else if(arena.phase==='preparing'){
    arena.ready[seat]=false
    send(ws,{type:'joined',i:seat,seats,mid:false})
-   send(ws,{type:'start',seats,prepare:true,countdown:0})
    roster()
   }else{
    send(ws,{type:'joined',i:seat,seats,mid:false})
